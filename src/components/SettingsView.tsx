@@ -1,0 +1,181 @@
+import { FC, useEffect, useState } from "react";
+import { Focusable } from "@decky/ui";
+import { DeckTuneAPI } from "../lib/api";
+import { player } from "../lib/player";
+import { formatBytes, FocusButton } from "./common";
+import { APP_VERSION, AUTHOR_NAME } from "../lib/version";
+import type { DepsInfo, CacheInfo } from "../lib/types";
+
+export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
+  const [deps, setDeps] = useState<DepsInfo | null>(null);
+  const [cache, setCache] = useState<CacheInfo | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [volume, setVolume] = useState(player.getState().volume);
+  const [brickClicks, setBrickClicks] = useState(0);
+  const [exploding, setExploding] = useState(false);
+
+  const onBrickClick = () => {
+    const next = brickClicks + 1;
+    setBrickClicks(next);
+    if (next >= 5) {
+      setExploding(true);
+      setBrickClicks(0);
+      setTimeout(() => setExploding(false), 900);
+    }
+  };
+
+  const refresh = () => {
+    api.checkDeps().then(setDeps).catch(() => {});
+    api.getCacheInfo().then(setCache).catch(() => {});
+  };
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  return (
+    <div>
+      <div className="dt-section">
+        <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 10px 2px" }}>⚙️ Dependencies</h2>
+        {!deps ? (
+          <div className="dt-empty">Checking…</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div className="dt-pill" style={{ alignSelf: "flex-start" }}>
+              {deps.ytdlp ? "🟢" : "🔴"} yt-dlp: {deps.ytdlp ? `bundled v${deps.ytdlp_version || "?"}` : "not found"}
+            </div>
+            <div className="dt-pill" style={{ alignSelf: "flex-start" }}>
+              {deps.ffmpeg ? "🟢" : "⚪"} ffmpeg: {deps.ffmpeg ? "present (optional)" : "not found (optional — uses native m4a/opus)"}
+            </div>
+            <div className="dt-pill" style={{ alignSelf: "flex-start" }}>
+              {deps.root ? "🟢" : "⚪"} root access: {deps.root ? "available" : "not available"}
+            </div>
+            <div className="dt-muted">Cache folder: {deps.music_dir}</div>
+
+            <FocusButton
+              className="secondary"
+              onClick={async () => {
+                setInstalling(true);
+                setMsg("Reinstalling yt-dlp…");
+                try {
+                  const r = await api.installYtdlp();
+                  setMsg(String(r).startsWith("ok ") ? `✅ ${String(r)}. Reload the plugin.` : String(r));
+                } catch (e: any) {
+                  setMsg("Install failed: " + (e?.message || e));
+                } finally {
+                  setInstalling(false);
+                  refresh();
+                }
+              }}
+            >
+              {installing ? <span className="dt-spin" /> : "Re-install bundled yt-dlp"}
+            </FocusButton>
+            {msg && <div className="dt-muted" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{msg}</div>}
+          </div>
+        )}
+      </div>
+
+      <div className="dt-section">
+        <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 10px 2px" }}>🔊 Volume</h2>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={volume}
+          style={{ width: "100%" }}
+          onChange={(e) => {
+            const v = parseFloat(e.target.value);
+            setVolume(v);
+            player.setVolume(v);
+          }}
+        />
+        <div className="dt-muted">{Math.round(volume * 100)}%</div>
+      </div>
+
+      <div className="dt-section">
+        <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 10px 2px" }}>📄 Logs</h2>
+        <div className="dt-muted" style={{ marginBottom: 8 }}>
+          DeckTune writes a log (with full error tracebacks) to your Documents/logs folder so
+          problems are easy to find.
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <FocusButton
+            className="secondary"
+            onClick={async () => {
+              const info = await api.getLogFile();
+              setMsg(`Log file: ${info.path}`);
+            }}
+          >
+            Show log path
+          </FocusButton>
+          <FocusButton
+            className="secondary"
+            onClick={async () => {
+              const r = await api.fetchLogs(60);
+              if (r.error) {
+                setMsg(`No log yet: ${r.error}`);
+              } else {
+                setMsg((r.lines || []).join(""));
+              }
+            }}
+          >
+            View last log lines
+          </FocusButton>
+        </div>
+      </div>
+
+      <div className="dt-section">
+        <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 10px 2px" }}>🗑️ Temp audio cache</h2>
+        {cache && (
+          <div style={{ marginBottom: 10 }} className="dt-muted">
+            {cache.count} cached files · {formatBytes(cache.bytes)}
+          </div>
+        )}
+        <FocusButton
+          className="secondary"
+          onClick={async () => {
+            await api.clearCache();
+            refresh();
+          }}
+        >
+          Clear downloaded audio
+        </FocusButton>
+        <div className="dt-muted" style={{ marginTop: 8 }}>
+          Audio is streamed from a temporary folder to save Deck storage. Your playlists & favorites
+          are kept separately and won't be lost.
+        </div>
+      </div>
+
+      {/* credit + version footer with easter egg */}
+      <div style={{ position: "relative", padding: "12px 8px 20px", textAlign: "center" }}>
+        {exploding && (
+          <div className="dt-boom">
+            <span className="dt-boom-p1" style={{ left: "42%" }}>✦</span>
+            <span className="dt-boom-p1" style={{ right: "42%" }}>✦</span>
+            <span className="dt-boom-p2" style={{ left: "36%" }}>✧</span>
+            <span className="dt-boom-p2" style={{ right: "36%" }}>✧</span>
+            <span className="dt-boom-p3" style={{ left: "48%" }}>⚡</span>
+            <span className="dt-boom-p3" style={{ right: "46%" }}>⚡</span>
+          </div>
+        )}
+        <Focusable
+          className="dt-muted dt-credit"
+          onActivate={onBrickClick}
+          onClick={onBrickClick}
+          focusClassName="dt-focused"
+        >
+          Made by {AUTHOR_NAME}
+        </Focusable>
+        <div className="dt-muted" style={{ marginTop: 2 }}>
+          DeckTune v{APP_VERSION}
+        </div>
+        <div className="dt-muted" style={{ marginTop: 6, fontSize: 10 }}>
+          Powered by yt-dlp. All music is streamed/downloaded on demand from YouTube and kept in a
+          temporary cache.
+        </div>
+      </div>
+    </div>
+  );
+};

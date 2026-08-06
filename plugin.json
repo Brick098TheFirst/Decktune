@@ -1,0 +1,11 @@
+{
+  "name": "DeckTune",
+  "author": "DeckTune Contributors",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["music", "audio", "player", "yt-dlp", "game", "ost"],
+    "description": "A full blown music player for Steam Deck. Search YouTube, build playlists, browse artists, get per-game OST recommendations (even for non-Steam games), thumbnails and a Steam-Deck-native UI. Powered by yt-dlp, streams from a local temp cache.",
+    "image": "https://raw.githubusercontent.com/SteamDeckHomebrew/decky-plugin-template/main/assets/logo.png"
+  }
+}
