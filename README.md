@@ -1,3 +1,4 @@
+0.2
 # DeckTune
 
 **A YouTube Music Player for Steam Deck**
