@@ -78,11 +78,10 @@ The finished plugin will be created at:
 **Steps**
 
 1. Copy the release ZIP file to your Steam Deck.
-2. Open Decky Loader.
+2. Open Decky Loader and go into settings
 3. Install the plugin from the ZIP file.
-4. Reload Decky Loader.
-5. Open the Quick Access Menu.
-6. DeckTune will appear under the **Music** section.
+4. voila, it (should) be there.
+
 
 **Development Notes**
 
