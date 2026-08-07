@@ -1,7 +1,7 @@
 name: Build testing release
 
-# Whenever anything is pushed to the `testing` branch, build the plugin and
-# publish a GitHub release named "Decktune-dd_mm_yy_0.X" (no release label),
+# Whenever anything is pushed to `main`, build the plugin and publish a
+# GitHub release named "Decktune-v0.X-YYYY-MM-DD" (no release label),
 # where 0.X is read from the first line of README.md.
 
 on:
@@ -39,7 +39,7 @@ jobs:
         run: |
           # Version = first line of README.md (e.g. "0.2")
           VERSION="$(head -n 1 README.md | sed 's/^[#[:space:]]*//' | tr -d '[:space:]')"
-          NAME="Decktune-$(date -u +%d_%m_%y)_${VERSION}"
+          NAME="Decktune-v${VERSION}-$(date -u +%Y-%m-%d)"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
           echo "Building ${NAME}"
@@ -60,8 +60,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           NAME="${{ steps.meta.outputs.name }}"
+          # Point the tag at this exact commit (so release ordering and the
+          # auto-generated source links always reference the built code)
+          git tag -f "$NAME" "${{ github.sha }}"
+          git push -f origin "refs/tags/${NAME}"
           # Replace the release if an identical build already exists today
-          gh release delete "$NAME" --yes --cleanup-tag 2>/dev/null || true
+          gh release delete "$NAME" --yes 2>/dev/null || true
           gh release create "$NAME" "release/${NAME}.zip" \
             --title "$NAME" \
             --target "${{ github.sha }}" \
