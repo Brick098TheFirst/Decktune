@@ -1,0 +1,68 @@
+name: Build testing release
+
+# Whenever anything is pushed to the `testing` branch, build the plugin and
+# publish a GitHub release named "Decktune-dd_mm_yy_0.X" (no release label),
+# where 0.X is read from the first line of README.md.
+
+on:
+  push:
+    branches:
+      - testing
+
+permissions:
+  contents: write
+
+concurrency:
+  group: testing-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Compute version and release name
+        id: meta
+        run: |
+          # Version = first line of README.md (e.g. "0.2")
+          VERSION="$(head -n 1 README.md | sed 's/^[#[:space:]]*//' | tr -d '[:space:]')"
+          NAME="Decktune-$(date -u +%d_%m_%y)_${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building ${NAME}"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and package (no release label)
+        env:
+          RELEASE_LABEL: ""
+        run: bash ./package.sh
+
+      - name: Name the artifact
+        run: mv release/decktune*.zip "release/${{ steps.meta.outputs.name }}.zip"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NAME="${{ steps.meta.outputs.name }}"
+          # Replace the release if an identical build already exists today
+          gh release delete "$NAME" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$NAME" "release/${NAME}.zip" \
+            --title "$NAME" \
+            --notes "automatic build for testing" \
+            --prerelease
