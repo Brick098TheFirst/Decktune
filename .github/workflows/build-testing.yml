@@ -64,5 +64,6 @@ jobs:
           gh release delete "$NAME" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$NAME" "release/${NAME}.zip" \
             --title "$NAME" \
+            --target "${{ github.sha }}" \
             --notes "automatic build for testing" \
             --latest=true
