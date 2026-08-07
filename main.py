@@ -591,39 +591,302 @@ class Plugin:
         return " ".join(words)
 
     # Processes that are never games — filter these out hard so we don't report
-    # Steam/webkit/wine/desktop helpers as the "current game".
+    # Steam/webkit/wine/desktop/audio helpers as the "current game".
+    # This list is intentionally very broad; false positives (reporting a system
+    # process as a game) are much worse than false negatives (not detecting a
+    # game via /proc — the frontend Router API handles the common case).
     _SKIP_PROC = (
-        "steam", "steamwebhelper", "steamwebw", "gameoverlayui", "gameoverlay",
-        "crashhandler", "crashreporter", "unitycrashhandler", "reaper",
-        "wineserver", "winedevice", "services.exe", "explorer.exe", "rundll32",
-        "rpcrt4", "plugplay", "start.exe", "winemenubuilder", "mscorsvw",
-        "dllhost", "conhost", "taskhostw", "sihost", "fontdrvhost", "dwm",
-        "plasmashell", "kwin", "xdg-desktop", "kded", "dbus", "systemd",
-        "NetworkManager", "Xorg", "weston", "gamescope", "plasmashell",
-        "spectacle", "kitty", "konsole", "bash", "zsh", "fish", "python3",
-        "decky", "plugin_loader", "kdeconnect", "ssh", "sshd", "gvfs",
+        # ── Steam / Valve ──────────────────────────────────────────────
+        "steam", "steamwebhelper", "steamwebw", "steam.exe",
+        "steamservice", "steamservice.exe",
+        "gameoverlayui", "gameoverlay", "gameoverlayrenderer",
+        "steamoverlay", "steam_osx",
+        "fossilize_replay", "fossilize-replay",
+        "pressure-vessel", "pressure_vessel",
+        "steam-runtime", "steam_runtime",
+        "compatibilitytool", "proton",
+        "gamescope", "gamescopereaper", "gamescope-session",
+        "sdgyrodsu",
+        # ── Wine / Proton plumbing ─────────────────────────────────────
+        "wineserver", "winedevice", "winedevice.exe",
+        "wine", "wine64", "wine-preloader", "wine64-preloader",
+        "winemenubuilder", "winemenubuilder.exe",
+        "services.exe", "explorer.exe", "rundll32", "rundll32.exe",
+        "rpcrt4", "plugplay", "plugplay.exe",
+        "start.exe", "cmd.exe", "mscorsvw", "mscorsvw.exe",
+        "dllhost", "dllhost.exe",
+        "conhost", "conhost.exe",
+        "taskhostw", "taskhostw.exe",
+        "sihost", "sihost.exe",
+        "fontdrvhost", "fontdrvhost.exe",
+        "dwm", "dwm.exe",
+        "svchost", "svchost.exe",
+        "csrss", "csrss.exe",
+        "smss", "smss.exe",
+        "lsass", "lsass.exe",
+        "wininit", "wininit.exe",
+        "winlogon", "winlogon.exe",
+        "ntdll",
+        "regsvr32", "regsvr32.exe",
+        "winebrowser", "winepath",
+        "wineboot", "wineboot.exe",
+        # ── Crash reporters ────────────────────────────────────────────
+        "crashhandler", "crashreporter",
+        "unitycrashhandler", "unitycrashhandler64",
+        "unitycrashhandler32",
+        "ue4-crashreportclient", "crashreportclient",
+        "bugsplat", "breakpad",
+        "crashpad_handler", "crashpad",
+        # ── Process managers / reapers ─────────────────────────────────
+        "reaper", "waitforexitandrun", "pv-bwrap", "bwrap",
+        # ── Audio / PipeWire / PulseAudio / ALSA ───────────────────────
+        "pipewire", "pipewire-pulse", "pipewire-media-session",
+        "wireplumber", "pw-reserve",
+        "pulseaudio", "pactl", "pacmd", "paplay", "parec",
+        "alsactl", "alsaloop", "alsamixer",
+        "jackd", "jackdbus",
+        "xdg-dbus-proxy",
+        # ── Desktop environments / compositors / display ───────────────
+        "plasmashell", "plasma_session", "plasma-desktop",
+        "kwin", "kwin_wayland", "kwin_x11",
+        "xdg-desktop", "xdg-desktop-portal", "xdg-desktop-portal-kde",
+        "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome",
+        "xdg-document-portal", "xdg-permission-store",
+        "kded", "kded5", "kded6",
+        "ksmserver", "kscreenlocker", "kglobalaccel", "kglobalaccel5",
+        "kdeinit", "kdeinit5",
+        "gnome-shell", "gnome-session", "gnome-settings-daemon",
+        "mutter", "gsd-",
+        "sway", "waybar", "hyprland",
+        "dbus", "dbus-daemon", "dbus-broker", "dbus-launch",
+        "systemd", "systemd-logind", "systemd-udevd", "systemd-journald",
+        "systemd-resolved", "systemd-timesyncd", "systemd-oomd",
+        "systemd-userdbd",
+        "NetworkManager", "networkmanager",
+        "Xorg", "Xwayland", "xorg", "xwayland",
+        "weston",
+        "polkitd", "polkit-agent", "polkit",
+        "udisksd", "udisks2",
+        "accounts-daemon", "colord",
+        "at-spi-bus-launcher", "at-spi2",
+        # ── Terminal emulators / shells ─────────────────────────────────
+        "bash", "zsh", "fish", "sh", "dash", "csh", "tcsh",
+        "kitty", "konsole", "xterm", "alacritty", "foot", "wezterm",
+        "gnome-terminal", "xfce4-terminal", "tilix", "terminator",
+        "tmux", "screen",
+        # ── Utilities / system services ────────────────────────────────
+        "python", "python3", "python3.11", "python3.12", "python3.13",
+        "node", "nodejs",
+        "perl", "ruby",
+        "decky", "plugin_loader", "decky_loader",
+        "kdeconnect", "kdeconnectd",
+        "ssh", "sshd", "ssh-agent",
+        "gvfs", "gvfsd", "gvfs-udisks2-volume-monitor",
+        "tracker-miner", "tracker-extract", "tracker-store",
+        "tracker3", "localsearch",
+        "baloo_file", "baloo_file_extractor",
+        "agetty", "login", "su", "sudo",
+        "cron", "crond", "atd",
+        "rsyslogd", "syslogd", "journald",
+        "gpg-agent", "gnome-keyring", "gnome-keyring-daemon",
+        "gcr-ssh-agent",
+        "spectacle", "flameshot", "scrot",
+        "dolphin-emu",  # explicitly skip the file manager; the emulator is Dolphin
+        "thunar", "nautilus", "nemo", "pcmanfm", "caja",
+        "kate", "kwrite", "gedit", "nano", "vim", "nvim", "vi", "emacs",
+        "ark", "file-roller", "engrampa",
+        "systemsettings", "systemsettings5",
+        "discover",
+        "flatpak", "flatpak-system-helper", "flatpak-session-helper",
+        "snap", "snapd",
+        "packagekitd",
+        "cupsd", "cups-browsed",
+        "bluetoothd", "obexd",
+        "avahi-daemon", "avahi",
+        "nscd", "nslcd",
+        "thermald", "irqbalance",
+        "acpid", "upowerd", "upower",
+        "fwupd",
+        "mangoapp", "mangohud",
+        # ── Browsers (never games) ─────────────────────────────────────
+        "firefox", "firefox-esr", "firefox-bin",
+        "chromium", "chromium-browser",
+        "google-chrome", "chrome",
+        "brave", "brave-browser",
+        "vivaldi", "vivaldi-bin",
+        "opera",
+        "epiphany",
+        # ── Communication apps ─────────────────────────────────────────
+        "discord", "vesktop", "webcord",
+        "telegram-desktop", "signal-desktop",
+        "slack", "teams", "zoom",
+        # ── Media / misc ───────────────────────────────────────────────
+        "vlc", "mpv", "celluloid", "totem",
+        "gimp", "inkscape", "krita",
+        "libreoffice", "soffice",
+        "obs", "obs-studio",
+        "lutris", "heroic", "bottles",
+        # ── Init / kernel threads ──────────────────────────────────────
+        "init", "kthreadd", "ksoftirqd", "kworker", "rcu_sched",
+        "rcu_preempt", "migration", "watchdog",
     )
 
+    # Paths that indicate a process lives inside a Steam game's install dir.
+    _STEAM_GAME_PATHS = (
+        "/steamapps/common/",
+        "/steamapps/compatdata/",
+    )
+
+    def _is_skip(self, name_lower: str) -> bool:
+        """Return True if `name_lower` matches any entry in _SKIP_PROC.
+        Checks both exact match AND substring containment."""
+        if not name_lower or name_lower in ("", "."):
+            return True
+        for s in self._SKIP_PROC:
+            if s == name_lower or s in name_lower:
+                return True
+        # Also skip anything that looks like a library or kernel thread
+        if name_lower.startswith("lib") and "." in name_lower:
+            return True
+        if name_lower.startswith("[") and name_lower.endswith("]"):
+            return True  # kernel thread like [kworker/0:1]
+        return False
+
+    def _resolve_steam_name_from_path(self, exe_path: str) -> Optional[str]:
+        """If exe_path is inside a steamapps/common/ folder, try to find the
+        game name from the corresponding appmanifest_*.acf file."""
+        low = exe_path.lower()
+        for marker in self._STEAM_GAME_PATHS:
+            idx = low.find(marker)
+            if idx < 0:
+                continue
+            steamapps_dir = exe_path[:idx + len("/steamapps")]
+            # For common/ path: extract the game folder name
+            if "/common/" in low[idx:]:
+                after = exe_path[idx + len(marker):]
+                game_folder = after.split("/")[0] if "/" in after else after
+                # Look for an appmanifest that references this installdir
+                try:
+                    for acf in glob.glob(os.path.join(steamapps_dir, "appmanifest_*.acf")):
+                        try:
+                            with open(acf, "r", errors="replace") as f:
+                                content = f.read()
+                            # Quick VDF parse: find "installdir" and "name"
+                            installdir_match = re.search(r'"installdir"\s+"([^"]+)"', content, re.IGNORECASE)
+                            name_match = re.search(r'"name"\s+"([^"]+)"', content)
+                            if installdir_match and name_match:
+                                if installdir_match.group(1).lower() == game_folder.lower():
+                                    return name_match.group(1)
+                        except Exception:
+                            continue
+                except Exception:
+                    pass
+                # If no manifest match, use the folder name as-is
+                if game_folder:
+                    return self._clean_name(game_folder)
+            break
+        return None
+
+    def _resolve_steam_name_from_env(self, pid: str) -> Optional[str]:
+        """Try to read SteamAppId from /proc/<pid>/environ and resolve the
+        game name from the appmanifest files."""
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                env_bytes = f.read()
+            pairs = env_bytes.split(b"\0")
+            appid = None
+            for pair in pairs:
+                try:
+                    decoded = pair.decode("utf-8", errors="replace")
+                    if decoded.startswith("SteamAppId="):
+                        appid = decoded.split("=", 1)[1].strip()
+                        break
+                    if decoded.startswith("SteamGameId="):
+                        appid = decoded.split("=", 1)[1].strip()
+                        break
+                except Exception:
+                    continue
+            if not appid or appid == "0" or not appid.isdigit():
+                return None
+            # Search for appmanifest_<appid>.acf in known Steam library paths
+            steam_paths = self._find_steam_library_paths()
+            for lib_path in steam_paths:
+                acf = os.path.join(lib_path, f"appmanifest_{appid}.acf")
+                if os.path.isfile(acf):
+                    try:
+                        with open(acf, "r", errors="replace") as f:
+                            content = f.read()
+                        m = re.search(r'"name"\s+"([^"]+)"', content)
+                        if m:
+                            return m.group(1)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        return None
+
+    def _find_steam_library_paths(self) -> List[str]:
+        """Find all Steam library steamapps folders."""
+        paths: List[str] = []
+        home = os.path.expanduser("~")
+        # Common Steam install paths
+        candidates = [
+            os.path.join(home, ".steam", "root", "steamapps"),
+            os.path.join(home, ".steam", "steam", "steamapps"),
+            os.path.join(home, ".local", "share", "Steam", "steamapps"),
+            # Flatpak Steam
+            os.path.join(home, ".var", "app", "com.valvesoftware.Steam", "data", "Steam", "steamapps"),
+        ]
+        for c in candidates:
+            if os.path.isdir(c):
+                paths.append(c)
+                # Also parse libraryfolders.vdf for additional library paths
+                vdf = os.path.join(c, "libraryfolders.vdf")
+                if os.path.isfile(vdf):
+                    try:
+                        with open(vdf, "r", errors="replace") as f:
+                            for line in f:
+                                m = re.search(r'"path"\s+"([^"]+)"', line)
+                                if m:
+                                    extra = os.path.join(m.group(1), "steamapps")
+                                    if os.path.isdir(extra) and extra not in paths:
+                                        paths.append(extra)
+                    except Exception:
+                        pass
+                break  # only need to parse libraryfolders.vdf once
+        return paths
+
     def _sniff_processes(self) -> Optional[str]:
-        """Best-effort: scan /proc for running .exe / game processes. Reads both
-        `comm` (truncated to 15 chars by the kernel) and `cmdline` (full path)
-        so names like undertaleyellow.exe are resolved correctly. This is a
-        fallback for games launched entirely outside Steam; the frontend uses
-        Steam's own API for the common case."""
+        """Best-effort: scan /proc for running game processes. This is a
+        FALLBACK for games launched entirely outside Steam; the frontend uses
+        Steam's own Router API (Router.MainRunningApp) for the common case.
+
+        Detection layers (highest confidence first):
+          1. Known-game exact match (hardcoded exe name -> game title map)
+          2. SteamAppId from /proc/<pid>/environ -> resolve via appmanifest
+          3. Exe path inside steamapps/common/ -> resolve via appmanifest
+          4. Any .exe process not in skip list (Proton/Wine games)
+        """
         if not os.path.isdir("/proc"):
             return None
         import re as _re
+
         known_hits: List[str] = []
+        steam_hits: List[str] = []
         exe_hits: List[str] = []
+
         for pid in os.listdir("/proc"):
             if not pid.isdigit():
                 continue
+
+            # Read process info
             comm = ""
             try:
                 with open(f"/proc/{pid}/comm", "r") as f:
                     comm = f.read().strip()
             except Exception:
                 pass
+
             cmdline = ""
             try:
                 with open(f"/proc/{pid}/cmdline", "rb") as f:
@@ -632,25 +895,35 @@ class Plugin:
             except Exception:
                 pass
 
-            low_comm = comm.lower()
-            low_cmd = cmdline.lower()
-            combined_low = low_comm + " " + low_cmd
-
             exe_link = ""
             try:
                 exe_link = os.readlink(f"/proc/{pid}/exe")
             except Exception:
                 pass
+
+            low_comm = comm.lower()
+            low_cmd = cmdline.lower()
             low_exe = (exe_link or "").lower()
 
-            # skip known system/launcher processes (check comm, cmdline, and exe link)
-            skip = any(s in low_comm for s in self._SKIP_PROC)
-            skip = skip or any(s in low_cmd for s in self._SKIP_PROC)
-            skip = skip or any(s in low_exe for s in self._SKIP_PROC)
-            if skip:
+            # Extract the basename of the executable for skip-check
+            exe_basename = ""
+            if exe_link:
+                exe_basename = exe_link.rsplit("/", 1)[-1].lower()
+
+            # Skip check: use the basename (not full path) against skip list
+            # This prevents false positives from path components like
+            # "steam" appearing in "/home/deck/.steam/root/..."
+            if self._is_skip(low_comm):
+                continue
+            if exe_basename and self._is_skip(exe_basename):
+                continue
+            # For cmdline, only check the first token (the actual binary) to
+            # avoid false skips from arguments containing skip words
+            first_cmd_token = low_cmd.split()[0].rsplit("/", 1)[-1] if low_cmd else ""
+            if first_cmd_token and self._is_skip(first_cmd_token):
                 continue
 
-            # 1) exact known-game match (highest confidence) — check all sources
+            # 1) Exact known-game match (highest confidence)
             matched_known = None
             for key, name in self._KNOWN_GAMES.items():
                 if key in low_comm or key in low_cmd or key in low_exe:
@@ -660,76 +933,87 @@ class Plugin:
                 known_hits.append(matched_known)
                 continue
 
-            # Helper to extract basename from path
-            def basename_from(path_str: str) -> str:
-                return path_str.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+            # 2) SteamAppId from process environment
+            steam_name = self._resolve_steam_name_from_env(pid)
+            if steam_name:
+                steam_hits.append(steam_name)
+                continue
 
-            # 2) .exe heuristic — check cmdline and exe link for any .exe
+            # 3) Exe path inside steamapps/common/
+            if exe_link:
+                path_name = self._resolve_steam_name_from_path(exe_link)
+                if path_name:
+                    steam_hits.append(path_name)
+                    continue
+
+            # 4) .exe heuristic — Proton/Wine games
             for source_token in (low_cmd, low_exe, low_comm):
                 if not source_token:
                     continue
-                # Look for any word ending in .exe (broader regex)
                 for m in _re.finditer(r"([a-z0-9_\- .]+\.exe)", source_token):
-                    raw_exe = m.group(1)
-                    # Skip steam / overlay / crash helpers
-                    if any(b in raw_exe for b in ("steam", "gameoverlay", "crash", "unitycrash", "wine", "dll", "service")):
+                    raw_exe = m.group(1).strip()
+                    # Skip system/helper .exe's
+                    if any(b in raw_exe for b in (
+                        "steam", "gameoverlay", "crash", "unitycrash",
+                        "wine", "dll", "service", "rundll", "dllhost",
+                        "conhost", "svchost", "explorer", "cmd.exe",
+                        "start.exe", "reaper", "fossilize",
+                    )):
                         continue
                     cleaned = self._clean_name(raw_exe)
-                    if cleaned and cleaned.lower() not in ("steam", "gameoverlay"):
+                    if cleaned and len(cleaned) > 1:
                         exe_hits.append(cleaned)
-                        # Prefer the basename from the actual exe link
                         break
                 else:
                     continue
                 break
 
-        # Prefer a known mapped game; then the most specific .exe hit; then any non-system binary basename.
+        # Return the best hit: known > steam-resolved > exe-heuristic
         if known_hits:
             return known_hits[0]
+        if steam_hits:
+            return steam_hits[0]
         if exe_hits:
             return exe_hits[0]
-        # 3) Fallback: any non-system binary basename from exe link
-        basename_hits: List[str] = []
-        for pid in os.listdir("/proc"):
-            if not pid.isdigit():
-                continue
-            try:
-                link = os.readlink(f"/proc/{pid}/exe")
-                basename = link.rsplit("/", 1)[-1] if "/" in link else link
-                basename = basename.lower()
-                if basename in ("", ".") or basename.startswith("lib"):
-                    continue
-                skip = any(s == basename or s in basename for s in self._SKIP_PROC)
-                skip = skip or basename.startswith("wine") or basename == "gameoverlayui"
-                if skip:
-                    continue
-                cleaned = self._clean_name(basename)
-                if cleaned and cleaned.lower() not in ("steam", "gameoverlay", "python3"):
-                    basename_hits.append(cleaned)
-            except Exception:
-                pass
-        # Return first unique basename hit
-        seen = []
-        for b in basename_hits:
-            if b not in seen:
-                seen.append(b)
-                return b
+        # No fallback to arbitrary binary basenames — that's what caused the
+        # "pipewire" false positive.  The frontend Router API handles the
+        # common case; this backend path only needs to catch truly non-Steam
+        # games, which will always have a .exe or a SteamAppId.
         return None
 
     @_safe("detect_game")
     async def detect_game(self, steam_name: str = ""):
         """Combine the Steam-side game name (from front-end) with process sniffing
-        for raw non-Steam games. Returns a dict describing what was found."""
+        for raw non-Steam games. Returns a dict describing what was found.
+
+        The frontend already uses Router.MainRunningApp for Steam/non-Steam-shortcut
+        games and only calls this as a fallback, so this method focuses on /proc
+        sniffing for games launched completely outside Steam."""
         steam_name = (steam_name or "").strip()
-        snubbed = self._sniff_processes()
         result = {"name": "", "process": "", "source": "none"}
-        if snubbed:
-            result["name"] = snubbed
-            result["process"] = snubbed
-            result["source"] = "process"
-        if steam_name and (not result["name"] or result["name"] != steam_name):
+
+        # If the frontend already resolved a name, trust it (highest confidence)
+        if steam_name:
             result["name"] = steam_name
-            result["source"] = "steam" if result["source"] != "process" else "both"
+            result["source"] = "steam"
+
+        # Always try process sniffing for extra info / non-Steam games
+        try:
+            sniffed = self._sniff_processes()
+        except Exception:
+            sniffed = None
+            _log_traceback("detect_game:sniff")
+
+        if sniffed:
+            result["process"] = sniffed
+            if not result["name"]:
+                # No frontend name — use the sniffed name
+                result["name"] = sniffed
+                result["source"] = "process"
+            elif result["name"] != sniffed:
+                # Both sources found something different — frontend wins but note both
+                result["source"] = "both"
+
         return result
 
     # ------------------------------------------------------------------ #
