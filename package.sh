@@ -20,9 +20,14 @@ cd "$(dirname "$0")"
 
 VERSION=$(node -p "require('./package.json').version")
 PLUGIN="decktune"
-# release label for the artifact filename (e.g. 0.1-alpha)
-RELEASE_LABEL="0.2-alpha"
-OUT="release/${PLUGIN}-${RELEASE_LABEL}.zip"
+# Release label for the artifact filename (e.g. 0.1-alpha).
+# Default is used when RELEASE_LABEL is unset; pass RELEASE_LABEL="" for no label.
+RELEASE_LABEL="${RELEASE_LABEL-0.2-alpha}"
+if [ -n "${RELEASE_LABEL}" ]; then
+  OUT="release/${PLUGIN}-${RELEASE_LABEL}.zip"
+else
+  OUT="release/${PLUGIN}.zip"
+fi
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   echo ">> Building frontend..."
