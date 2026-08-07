@@ -1,88 +1,125 @@
 import { useEffect, useRef, useState } from "react";
+import { Router } from "@decky/ui";
 import { DeckTuneAPI } from "./api";
 import type { GameInfo } from "./types";
 
-// Steam's UI exposes `appStore` and `SteamClient` globals at runtime (Decky
-// injects into that UI). decky-frontend-lib types `appStore` too narrowly for
-// our use, so we reach for it dynamically via `any`.
-
-type AnyApp = { appid?: number | string; display_name?: string; strDisplayName?: string; name?: string };
-
-function resolveAppName(appid: number | string): string {
-  try {
-    const win = window as any;
-    const all: AnyApp[] = win.appStore?.allApps || [];
-    const id = Number(appid);
-    const app = all.find((a) => Number(a.appid) === id);
-    if (!app) return "";
-    return app.display_name || app.strDisplayName || app.name || "";
-  } catch {
-    return "";
-  }
-}
-
 /**
- * Detect the currently-playing game — reliably, for EVERY game (Steam titles and
- * non-Steam shortcuts added to Steam, e.g. undertaleyellow.exe).
+ * Detect the currently-playing game — reliably, for EVERY game type:
  *
- * Primary: SteamClient.GameSessions.GetRunningGames() -> resolve App ID -> name.
- * Fallback: backend /proc process sniffing (for games launched outside Steam).
+ *   1. Steam titles (native + Proton)
+ *   2. Non-Steam shortcuts added to Steam (e.g. emulators, Epic/GOG launchers)
+ *   3. Raw .exe / native Linux binaries launched completely outside Steam
+ *
+ * ---------------------------------------------------------------------------
+ * Detection strategy (ordered by reliability):
+ *
+ *   A) Router.MainRunningApp  (from @decky/ui)
+ *      The Decky/SteamOS runtime populates this with the single "foreground"
+ *      game.  It carries `.display_name` which is the human-readable title
+ *      the user sees in the Steam library — works for Steam games AND
+ *      non-Steam shortcuts.  This is the same API that Decky-Lookup,
+ *      steamdeck-discord-status, SDH-PauseGames, etc. rely on.
+ *
+ *   B) Router.RunningApps
+ *      If MainRunningApp is empty, walk the full list of running apps and
+ *      pick the first one that isn't Steam itself.
+ *
+ *   C) SteamClient.GameSessions.RegisterForAppLifetimeNotifications
+ *      Event-driven callback that fires when any game starts or stops.
+ *      We listen for this so we update the instant a game launches
+ *      instead of waiting for the next poll interval.
+ *
+ *   D) Backend /proc sniffing (detect_game RPC)
+ *      Last resort for games launched entirely outside Steam (rare on
+ *      Steam Deck, but possible in Desktop Mode).
+ * ---------------------------------------------------------------------------
  */
 export function useGameDetection(api: DeckTuneAPI) {
   const [game, setGame] = useState<GameInfo>({ name: "", process: "", source: "none" });
   const [checked, setChecked] = useState(false);
-  const lastSteam = useRef("");
+  const lifetimeUnsub = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let alive = true;
 
-    const fromSteamClient = (): string => {
+    // ── helper: read the game name from Router ────────────────────────
+    const fromRouter = (): string => {
       try {
-        const SteamClient = (window as any).SteamClient;
-        if (!SteamClient?.GameSessions?.GetRunningGames) return "";
-        const games = SteamClient.GameSessions.GetRunningGames();
-        if (!Array.isArray(games) || games.length === 0) return "";
-        const g = games[0];
-        const appid = g?.nAppID ?? g?.nAppId ?? g?.appid ?? g?.unAppID;
-        const name = appid != null ? resolveAppName(appid) : "";
-        return name || "";
+        // (A) MainRunningApp — the focused / foreground game
+        const main = Router.MainRunningApp;
+        if (main?.display_name) return main.display_name;
+
+        // (B) RunningApps — any running game
+        const running: any[] = (Router as any).RunningApps ?? [];
+        for (const app of running) {
+          const name = app?.display_name ?? "";
+          if (name) return name;
+        }
       } catch {
-        return "";
+        // Router may not be available in all contexts
       }
+      return "";
     };
 
-    const run = async () => {
-      const steamName = fromSteamClient();
-      if (steamName && alive) {
-        lastSteam.current = steamName;
-        setGame({ name: steamName, process: steamName, source: "steam" });
+    // ── (C) register for lifetime notifications ──────────────────────
+    try {
+      const sc = (window as any).SteamClient;
+      if (sc?.GameSessions?.RegisterForAppLifetimeNotifications) {
+        const handle = sc.GameSessions.RegisterForAppLifetimeNotifications(
+          (_notification: any) => {
+            // A game just started or stopped — re-check immediately
+            if (alive) poll();
+          }
+        );
+        lifetimeUnsub.current = () => {
+          try { handle?.unregister?.(); } catch { /* ignore */ }
+        };
+      }
+    } catch {
+      // SteamClient may not be available
+    }
+
+    // ── main detection routine ────────────────────────────────────────
+    const poll = async () => {
+      if (!alive) return;
+
+      // Step 1: Try the frontend Router APIs (most reliable)
+      const routerName = fromRouter();
+      if (routerName) {
+        setGame({ name: routerName, process: routerName, source: "steam" });
         setChecked(true);
         return;
       }
+
+      // Step 2: Fall back to backend /proc process sniffing
       try {
         const g = await api.detectGame("");
         if (alive) {
-          const resolved = steamName || g.name;
-          if (resolved) {
-            setGame({ name: resolved, process: g.process, source: resolved === steamName ? "steam" : g.source });
+          if (g.name) {
+            setGame({ name: g.name, process: g.process, source: g.source });
           } else {
             setGame({ name: "", process: "", source: "none" });
           }
           setChecked(true);
         }
-      } catch (e) {
+      } catch {
         if (alive) {
-          setGame({ name: steamName || "", process: "", source: steamName ? "steam" : "none" });
+          setGame({ name: "", process: "", source: "none" });
           setChecked(true);
         }
       }
     };
 
-    run();
-    const iv = setInterval(run, 4000);
+    poll();
+    const iv = setInterval(poll, 3000);
+
     return () => {
       alive = false;
       clearInterval(iv);
+      if (lifetimeUnsub.current) {
+        lifetimeUnsub.current();
+        lifetimeUnsub.current = null;
+      }
     };
   }, [api]);
 
