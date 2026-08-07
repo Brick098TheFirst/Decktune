@@ -7,7 +7,7 @@ name: Build testing release
 on:
   push:
     branches:
-      - testing
+      - main
 
 permissions:
   contents: write
