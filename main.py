@@ -287,6 +287,21 @@ class Plugin:
     )
 
     @staticmethod
+    def _track_sort_key(track: dict) -> tuple:
+        """Sort OST tracks by the first number found in the title (e.g. 01, 1., 071)."""
+        title = (track.get("title") or "").lower()
+        # Look for a leading/embedded number like "01", "071", "1.", "02 - ..."
+        m = re.search(r"(?:^|\s|[-_:])(\d{1,3})(?:\.|\s|[-_:]|$)", title)
+        if m:
+            num = int(m.group(1))
+            # Prefer shorter titles (exact matches) and lower numbers
+            return (num, 0)
+        # If no number found, prefer titles that contain "ost" / "soundtrack"
+        if "ost" in title or "soundtrack" in title or "theme" in title:
+            return (9999, 1)
+        return (99999, 2)
+
+    @staticmethod
     def _classify(e: dict) -> str:
         """Return 'song' or 'video' based on the title/uploader of a result.
         DeckTune only plays music, so anything that looks like a video (music
@@ -432,14 +447,18 @@ class Plugin:
 
     @_safe("get_ost_for_game")
     async def get_ost_for_game(self, game_name: str, limit: int = 15):
-        """Search for a game's original soundtrack."""
-        return await self.search(f"{game_name} OST", limit)
+        """Search for a game's original soundtrack. Returns tracks sorted by
+        track number so 01 comes before 071."""
+        tracks = await self.search(f"{game_name} OST", limit)
+        tracks.sort(key=self._track_sort_key)
+        return tracks
 
     @_safe("get_songs_for_game")
     async def get_songs_for_game(self, game_name: str, limit: int = 15):
-        """Fallback: search for songs related to / from the game (used when no
-        clean OST playlist is found)."""
-        return await self.search(f"{game_name} soundtrack", limit)
+        """Fallback: search for songs related to / from the game. Sorted by number."""
+        tracks = await self.search(f"{game_name} soundtrack", limit)
+        tracks.sort(key=self._track_sort_key)
+        return tracks
 
     # ------------------------------------------------------------------ #
     #  download / play                                                   #
@@ -543,16 +562,33 @@ class Plugin:
         "omori.exe": "OMORI",
         "persona5.exe": "Persona 5",
         "nierautomata.exe": "NieR: Automata",
+        "beamng.drive.exe": "BeamNG.drive",
+        "beamngdrive.exe": "BeamNG.drive",
+        "beamng.drive": "BeamNG.drive",
+        "beamng": "BeamNG.drive",
     }
 
     @staticmethod
     def _clean_name(raw: str) -> str:
         # "undertaleyellow.exe" -> "Undertale Yellow"
+        # "BeamNG.drive.exe" -> "Beamng Drive"
+        # Automatically works for any process name.
         base = raw.rsplit("/", 1)[-1]
         base = base.rsplit("\\", 1)[-1]
-        base = base.rsplit(".", 1)[0] if "." in base else base
-        base = base.replace("_", " ").replace("-", " ").strip()
-        return " ".join(w.capitalize() for w in base.split())
+        # Strip common binary extensions (only the very last one)
+        known_exts = ("exe", "dll", "bat", "cmd", "sh", "py", "run", "appimage")
+        if "." in base:
+            ext = base.rsplit(".", 1)[1].lower()
+            if ext in known_exts:
+                base = base.rsplit(".", 1)[0]
+        # Replace underscores, dashes, and dots with spaces for word splitting
+        base = base.replace("_", " ").replace("-", " ").replace(".", " ").strip()
+        # Capitalize each word, filter out empty strings
+        words = [w.capitalize() for w in base.split() if w and w.isalpha() or w.isdigit()]
+        # Filter out pure digits by themselves unless they are part of a larger word?
+        # Just keep everything that isn't pure whitespace
+        words = [w for w in words if w]
+        return " ".join(words)
 
     # Processes that are never games — filter these out hard so we don't report
     # Steam/webkit/wine/desktop helpers as the "current game".
@@ -600,37 +636,84 @@ class Plugin:
             low_cmd = cmdline.lower()
             combined_low = low_comm + " " + low_cmd
 
-            # skip known system/launcher processes
-            if any(s in low_comm for s in self._SKIP_PROC):
+            exe_link = ""
+            try:
+                exe_link = os.readlink(f"/proc/{pid}/exe")
+            except Exception:
+                pass
+            low_exe = (exe_link or "").lower()
+
+            # skip known system/launcher processes (check comm, cmdline, and exe link)
+            skip = any(s in low_comm for s in self._SKIP_PROC)
+            skip = skip or any(s in low_cmd for s in self._SKIP_PROC)
+            skip = skip or any(s in low_exe for s in self._SKIP_PROC)
+            if skip:
                 continue
 
-            # 1) exact known-game match (highest confidence)
+            # 1) exact known-game match (highest confidence) — check all sources
             matched_known = None
             for key, name in self._KNOWN_GAMES.items():
-                if key in low_comm or key in low_cmd:
+                if key in low_comm or key in low_cmd or key in low_exe:
                     matched_known = name
                     break
             if matched_known:
                 known_hits.append(matched_known)
                 continue
 
-            # 2) .exe heuristic
-            for token in (low_comm, low_cmd):
-                if ".exe" in token and not any(
-                    b in token for b in ("steam", "gameoverlay", "crash", "unitycrash", "wine", "dll", "service")
-                ):
-                    m = _re.search(r"([a-z0-9_\- .]+\.exe)", token)
-                    if m:
-                        cleaned = self._clean_name(m.group(1))
-                        if cleaned and cleaned.lower() not in ("steam", "gameoverlay"):
-                            exe_hits.append(cleaned)
-                        break
+            # Helper to extract basename from path
+            def basename_from(path_str: str) -> str:
+                return path_str.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
 
-        # Prefer a known mapped game; then the most specific .exe hit.
+            # 2) .exe heuristic — check cmdline and exe link for any .exe
+            for source_token in (low_cmd, low_exe, low_comm):
+                if not source_token:
+                    continue
+                # Look for any word ending in .exe (broader regex)
+                for m in _re.finditer(r"([a-z0-9_\- .]+\.exe)", source_token):
+                    raw_exe = m.group(1)
+                    # Skip steam / overlay / crash helpers
+                    if any(b in raw_exe for b in ("steam", "gameoverlay", "crash", "unitycrash", "wine", "dll", "service")):
+                        continue
+                    cleaned = self._clean_name(raw_exe)
+                    if cleaned and cleaned.lower() not in ("steam", "gameoverlay"):
+                        exe_hits.append(cleaned)
+                        # Prefer the basename from the actual exe link
+                        break
+                else:
+                    continue
+                break
+
+        # Prefer a known mapped game; then the most specific .exe hit; then any non-system binary basename.
         if known_hits:
             return known_hits[0]
         if exe_hits:
             return exe_hits[0]
+        # 3) Fallback: any non-system binary basename from exe link
+        basename_hits: List[str] = []
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                link = os.readlink(f"/proc/{pid}/exe")
+                basename = link.rsplit("/", 1)[-1] if "/" in link else link
+                basename = basename.lower()
+                if basename in ("", ".") or basename.startswith("lib"):
+                    continue
+                skip = any(s == basename or s in basename for s in self._SKIP_PROC)
+                skip = skip or basename.startswith("wine") or basename == "gameoverlayui"
+                if skip:
+                    continue
+                cleaned = self._clean_name(basename)
+                if cleaned and cleaned.lower() not in ("steam", "gameoverlay", "python3"):
+                    basename_hits.append(cleaned)
+            except Exception:
+                pass
+        # Return first unique basename hit
+        seen = []
+        for b in basename_hits:
+            if b not in seen:
+                seen.append(b)
+                return b
         return None
 
     @_safe("detect_game")
