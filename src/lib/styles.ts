@@ -34,7 +34,7 @@ export const decktuneCss = String.raw`
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 10px 12px 8px;
+  padding: 6px 8px 6px;
 }
 
 /* ---- tab rail (compact, fits narrow panel) ---- */
@@ -43,7 +43,7 @@ export const decktuneCss = String.raw`
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
-  padding: 8px 8px 4px;
+  padding: 6px 6px 3px;
   border-bottom: 1px solid var(--dt-border);
 }
 .dt-tab {
@@ -84,16 +84,18 @@ export const decktuneCss = String.raw`
 /* Fixed 3-column grid so Steam's gamepad focus nav is unambiguous:
    RIGHT moves to the next card in the row, DOWN moves to the next row.
    (auto-fill made the column count vary and confused the controller.) */
+/* Fixed 3-column grid tuned for Decky QAM (~360-480px panel width).
+   Keep cards compact so 3 columns fit without overflow. */
 .dt-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 5px;
 }
 
 .dt-card {
   background: var(--dt-card);
   border-radius: var(--dt-radius);
-  padding: 8px;
+  padding: 5px;
   border: 1px solid var(--dt-border);
   cursor: pointer;
   transition: background 0.15s ease, transform 0.1s ease;
@@ -103,10 +105,10 @@ export const decktuneCss = String.raw`
 
 .dt-art {
   position: relative;
-  /* small square thumbnail — tiny, centered, does not fill the panel */
-  width: 72px;
-  height: 72px;
-  margin: 0 auto 6px;
+  /* compact thumbnail — fits 3-column grid in ~360-480px QAM */
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 4px;
   border-radius: 6px;
   overflow: hidden;
   background: #22252c;
@@ -131,30 +133,30 @@ export const decktuneCss = String.raw`
 }
 
 .dt-tracktitle {
-  font-size: 12px; font-weight: 600; line-height: 1.25;
+  font-size: 11px; font-weight: 600; line-height: 1.2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .dt-trackartist {
-  font-size: 10px; color: var(--dt-muted);
+  font-size: 9px; color: var(--dt-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
 .dt-row {
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px; border-radius: 8px; cursor: pointer;
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px; border-radius: 8px; cursor: pointer;
   transition: background 0.12s ease;
 }
 .dt-row:hover { background: rgba(255, 255, 255, 0.05); }
 .dt-row.active { background: rgba(102, 192, 244, 0.12); }
 .dt-row .dt-rowart {
-  width: 38px; height: 38px; border-radius: 5px; object-fit: cover;
+  width: 34px; height: 34px; border-radius: 4px; object-fit: cover;
   background: #22252c; flex-shrink: 0;
 }
 .dt-row .dt-rowbody { flex: 1; min-width: 0; }
 
-.dt-section { margin-bottom: 16px; }
+.dt-section { margin-bottom: 10px; }
 .dt-section h2 {
-  font-size: 13px; font-weight: 700; margin: 0 0 8px 2px;
+  font-size: 12px; font-weight: 700; margin: 0 0 6px 2px;
   display: flex; align-items: center; gap: 6px;
 }
 
@@ -173,12 +175,12 @@ export const decktuneCss = String.raw`
 }
 
 .dt-banner {
-  border-radius: var(--dt-radius); padding: 12px; margin-bottom: 12px;
+  border-radius: var(--dt-radius); padding: 8px; margin-bottom: 8px;
   background: linear-gradient(135deg, rgba(26, 159, 255, 0.22), rgba(102, 192, 244, 0.08));
   border: 1px solid rgba(102, 192, 244, 0.3);
   display: flex; align-items: center; gap: 10px;
 }
-.dt-banner .dt-bannericon { font-size: 24px; }
+.dt-banner .dt-bannericon { font-size: 20px; }
 
 .dt-muted { color: var(--dt-muted); font-size: 11px; }
 
@@ -190,7 +192,7 @@ export const decktuneCss = String.raw`
 .dt-btn:hover { filter: brightness(1.1); }
 .dt-btn.secondary { background: var(--dt-card); color: var(--dt-text); border: 1px solid var(--dt-border); }
 
-.dt-empty { text-align: center; color: var(--dt-muted); padding: 28px 8px; font-size: 12px; }
+.dt-empty { text-align: center; color: var(--dt-muted); padding: 16px 8px; font-size: 11px; }
 
 .dt-pill {
   display: inline-flex; align-items: center; gap: 5px;
