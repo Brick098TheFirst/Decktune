@@ -5,7 +5,7 @@
   "api_version": 1,
   "publish": {
     "tags": ["music", "audio", "player", "yt-dlp", "game", "ost"],
-    "description": "A full blown music player for Steam Deck. Search YouTube, build playlists, browse artists, get per-game OST recommendations (even for non-Steam games), thumbnails and a Steam-Deck-native UI. Powered by yt-dlp, streams from a local temp cache.",
+    "description": "A game-aware music player for Steam Deck. Resolves complete OST albums in source/release order, verifies track counts, detects Steam, non-Steam, Proton, native and emulated games, and streams audio through a local cache. Powered by yt-dlp.",
     "image": "https://raw.githubusercontent.com/SteamDeckHomebrew/decky-plugin-template/main/assets/logo.png"
   }
 }

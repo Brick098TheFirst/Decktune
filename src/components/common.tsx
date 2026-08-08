@@ -40,8 +40,16 @@ export const FocusButton: FC<{
 
 /** Small, consistent thumbnail. Rewrites any YouTube thumbnail URL to the
  *  small `mqdefault` (320x180) size so it never blows up to full screen. */
+function isYouTubeTrack(t: Track): boolean {
+  return (
+    t.source === "youtube" ||
+    t.source?.startsWith("youtube_") === true ||
+    /(?:youtube\.com|youtu\.be)/i.test(t.webpage_url || t.url || "")
+  );
+}
+
 export function art(t: Track): string {
-  if (t.id) {
+  if (t.id && isYouTubeTrack(t)) {
     return `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`;
   }
   return t.thumbnail || "";
@@ -49,7 +57,7 @@ export function art(t: Track): string {
 
 /** Larger thumbnail for the Now Playing hero (still bounded, not full screen). */
 export function artLarge(t: Track): string {
-  if (t.id) {
+  if (t.id && isYouTubeTrack(t)) {
     return `https://i.ytimg.com/vi/${t.id}/hqdefault.jpg`;
   }
   return t.thumbnail || "";
@@ -97,7 +105,7 @@ export const TrackCard: FC<{
 export const TrackRow: FC<{
   track: Track;
   active?: boolean;
-  index?: number;
+  index?: number | string;
   onClick: () => void;
   right?: React.ReactNode;
 }> = ({ track, active, index, onClick, right }) => (
@@ -108,7 +116,7 @@ export const TrackRow: FC<{
     focusClassName="dt-focused"
   >
     {index !== undefined && (
-      <span className="dt-muted" style={{ width: 22, textAlign: "center" }}>
+      <span className="dt-muted" style={{ width: 30, textAlign: "center", flexShrink: 0 }}>
         {index}
       </span>
     )}

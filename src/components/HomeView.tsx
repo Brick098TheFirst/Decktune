@@ -24,16 +24,27 @@ export const HomeView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
   }, [s.track?.id]);
 
   useEffect(() => {
+    let active = true;
     if (game.name) {
       setLoadingOst(true);
-      api.getOstForGame(game.name).then((r) => {
-        setOst(r.slice(0, 8));
-        setLoadingOst(false);
-      });
+      api.getOstForGame(game.name)
+        .then((result) => {
+          if (active) setOst(Array.isArray(result) ? result.slice(0, 8) : []);
+        })
+        .catch(() => {
+          if (active) setOst([]);
+        })
+        .finally(() => {
+          if (active) setLoadingOst(false);
+        });
     } else {
       setOst([]);
+      setLoadingOst(false);
     }
-  }, [game.name, game.source]);
+    return () => {
+      active = false;
+    };
+  }, [game.name]);
 
   useEffect(() => {
     setLoadingRecs(true);
@@ -79,9 +90,9 @@ export const HomeView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
             <div className="dt-empty">Finding tracks…</div>
           ) : ost.length ? (
             <div className="dt-grid">
-              {ost.map((t) => (
+              {ost.map((t, index) => (
                 <TrackCard
-                  key={t.id}
+                  key={`${t.id}-${index}`}
                   track={t}
                   sub={t.uploader}
                   onPlay={() => playAll(ost, ost.indexOf(t))}

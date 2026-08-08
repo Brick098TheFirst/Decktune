@@ -1,108 +1,126 @@
-0.2
+0.3
 
 # DeckTune
 
-**A YouTube Music Player for Steam Deck**
+**A game-aware music player for Steam Deck**
 
-DeckTune is a music player built as a **Decky Loader plugin** for Steam Deck. It searches, streams, and plays music from YouTube using **yt-dlp**.
+DeckTune is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that searches and plays audio with `yt-dlp`. It can identify the game in the foreground and resolve that game's full soundtrack as an album—not as a relevance-ranked list of unrelated search results.
 
-**No videos. Just music.**
+## Features
 
-**Features**
+### Music playback
 
-**Music Playback**
+- Search songs, artists, and albums
+- Stream audio through a local, range-enabled cache server
+- Dedicated Now Playing screen, queue, shuffle, repeat, and volume controls
+- No video rendering; only the selected media's audio is played
 
-- **Search songs, artists, and albums**
-- **Stream music directly from YouTube**
-- **No video playback — audio only**
-- **Dedicated Now Playing screen**
+### Library
 
-**Library & Playlists**
+- Create and manage playlists
+- Save favourite songs
+- Keep library metadata when the temporary audio cache is cleared
 
-- **Create and manage playlists**
-- **Save favourite songs**
-- **Quickly access your saved music**
+### Complete, ordered game soundtracks
 
-**Game Soundtracks**
+Version 0.3 replaces the old `ytsearch + sort the first number in the title` behavior. That approach could only return a small relevance-ranked sample and could never establish album order.
 
-- **Automatically detects the game you are playing**
-- **Loads the game's soundtrack automatically**
-- **Plays tracks in the correct order**
-- **Supports non-Steam games**  
-Example: `undertaleyellow.exe`
+DeckTune now:
 
-**How to Compile**
+1. Searches YouTube Music's **Albums** section and YouTube's **Playlists** result type.
+2. Scores candidates and strongly prefers official, auto-generated album playlists.
+3. Opens the selected album/playlist and extracts **every available entry** (`limit=0` means no truncation).
+4. Uses the source `playlist_index` as the order instead of sorting video titles.
+5. Looks up an official digital release on MusicBrainz when available, respecting its API identification and one-request-per-second policy.
+6. Uses that release to verify track count, identify unavailable entries, and repair the order of non-official playlists.
+7. Searches individual official track titles only when an album entry is missing.
+8. Labels the final numeric-title fallback as estimated rather than pretending it is verified.
+9. Caches resolved soundtrack metadata for seven days and offers a **Refresh** button.
 
-**Requirements**
+The Games screen displays the source, ordering method, expected/available count, missing tracks, and whether completeness was independently verified. See [`docs/OST-ORDERING.md`](docs/OST-ORDERING.md) for the design and research references.
 
-You need:
+### Layered game detection
 
-- **Node.js 18 or newer**
-- **pnpm**
+DeckTune checks several independent signals, in confidence order:
 
-**Install pnpm**
+- `Router.MainRunningApp` / `SteamUIStore.MainRunningApp` for the foreground Steam game
+- Steam lifetime notifications, with delayed retries for asynchronous store hydration
+- The notified AppID resolved through `collectionStore`
+- `Router.RunningApps` only when its membership is unambiguous (it is not treated as launch order)
+- Steam focus-change executable hints
+- Installed `appmanifest_*.acf` files across all Steam libraries
+- Modern and legacy non-Steam entries in binary `shortcuts.vdf`
+- Proton environment variables and `steamapps/compatdata` paths
+- Known emulator command lines/ROM paths, plus emulator window titles when a ROM was selected after launch (RetroArch, Dolphin, PCSX2, RPCS3, Cemu, Ryujinx, DuckStation, and others)
+- Scored `/proc` evidence for raw Wine and native Linux launches
 
-If you do not already have pnpm installed:
+Broad substring process filtering was removed because short helper names such as `sh`, `vi`, `obs`, and `steam` incorrectly rejected real games such as Shovel Knight, Civilization, Obscure, and SteamWorld.
 
-`npm install -g pnpm`  
+## Reliability
 
-**Install Dependencies**
+- Two yt-dlp distributions are bundled. DeckTune probes the self-contained executable first and falls back to the official portable Python zipapp when the executable is incompatible with a system's glibc.
+- A small bundled QuickJS runtime is passed explicitly to yt-dlp's EJS solver; current YouTube increasingly requires a real JavaScript engine for complete format extraction.
+- Extractor output is parsed as complete JSON documents even when diagnostics follow it.
+- Untrusted extractor IDs are hashed before being used as cache filenames.
+- Expensive album resolution and process scanning run off Decky's asyncio event loop.
+- The automated suite covers album order, completeness, MusicBrainz reordering, malformed/trailing extractor output, emulator ROM parsing, binary Steam shortcut parsing, process false positives, safe cache paths, and frontend type checking.
 
-Navigate to the DeckTune folder and install the frontend dependencies:
+No client can create metadata that does not exist or play private/deleted media. When an external catalogue or track is unavailable, DeckTune reports that explicitly instead of claiming a partial result is complete.
 
-`pnpm install`  
+## Build
 
-**Build the Frontend**
+### Requirements
 
-Compile the plugin:
+- Node.js 18 or newer
+- pnpm 9 or newer
+- Python 3.10 or newer for backend tests
 
-`pnpm run build`  
+### Install dependencies
 
-**Create Release Package**
+```bash
+corepack enable
+pnpm install --frozen-lockfile
+```
 
-Generate the installable Decky plugin ZIP:
+### Test
 
-`./package.sh`  
+```bash
+pnpm test
+```
 
-The finished plugin will be created at:
+### Build the frontend
 
-`release/decktune-vX.Y.Z.zip`  
+```bash
+pnpm run build
+```
 
-**Installation on Steam Deck**
+### Create a Decky package
 
-**Requirements**
+```bash
+./package.sh
+```
 
-- **Decky Loader installed**
-- **Developer Mode enabled in Decky**
+The installable ZIP is written to `release/`.
 
-**Steps**
+## Installation
 
-1. Copy the release ZIP file to your Steam Deck.
-2. Open Decky Loader and go into settings
-3. Install the plugin from the ZIP file.
-4. voila, it (should) be there.
+1. Install Decky Loader.
+2. Enable Developer Mode in Decky settings.
+3. Build or download the release ZIP.
+4. Install the ZIP through Decky's developer/plugin installation screen.
 
+## Diagnostics
 
-**Development Notes**
+DeckTune writes detailed backend and yt-dlp diagnostics to:
 
-DeckTune is still under active development.
+```text
+~/Documents/logs/decktune.log
+```
 
-Expect bugs. Possibly a lot.
+Include that file when reporting a problem, along with the game name, whether it is Steam/non-Steam/emulated, and the soundtrack source shown in the Games screen.
 
-If you find an issue, please include the log file when reporting it:
+## Author and license
 
-`Documents/logs/decktune.log`  
+Made by Jayden / DeckTune contributors.
 
-Providing the log file helps diagnose problems faster.
-
-**Author**
-
-**Made by Jayden**
-
-**License**
-
-DeckTune is licensed under the **MIT License**.
-
-See the `LICENSE` file for full details.
-
-You are free to modify and use the project as long as the original author is credited.
+DeckTune is licensed under the MIT License. See [`LICENSE`](LICENSE).

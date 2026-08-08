@@ -43,7 +43,10 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div className="dt-pill" style={{ alignSelf: "flex-start" }}>
-              {deps.ytdlp ? "🟢" : "🔴"} yt-dlp: {deps.ytdlp ? `bundled v${deps.ytdlp_version || "?"}` : "not found"}
+              {deps.ytdlp ? "🟢" : "🔴"} yt-dlp: {deps.ytdlp ? `v${deps.ytdlp_version || "?"} (${deps.ytdlp_source || "available"})` : "not found"}
+            </div>
+            <div className="dt-pill" style={{ alignSelf: "flex-start" }}>
+              {deps.js_runtime ? "🟢" : "🟠"} YouTube JS runtime: {deps.js_runtime ? "bundled QuickJS" : "unavailable (formats may be limited)"}
             </div>
             <div className="dt-pill" style={{ alignSelf: "flex-start" }}>
               {deps.ffmpeg ? "🟢" : "⚪"} ffmpeg: {deps.ffmpeg ? "present (optional)" : "not found (optional — uses native m4a/opus)"}
@@ -57,7 +60,7 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
               className="secondary"
               onClick={async () => {
                 setInstalling(true);
-                setMsg("Reinstalling yt-dlp…");
+                setMsg("Verifying bundled media tools…");
                 try {
                   const r = await api.installYtdlp();
                   setMsg(String(r).startsWith("ok ") ? `✅ ${String(r)}. Reload the plugin.` : String(r));
@@ -69,7 +72,7 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
                 }
               }}
             >
-              {installing ? <span className="dt-spin" /> : "Re-install bundled yt-dlp"}
+              {installing ? <span className="dt-spin" /> : "Verify bundled media tools"}
             </FocusButton>
             {msg && <div className="dt-muted" style={{ marginTop: 6, whiteSpace: "pre-wrap" }}>{msg}</div>}
           </div>

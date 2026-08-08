@@ -1,12 +1,12 @@
 {
   "name": "decktune",
-  "version": "0.2.0",
-  "description": "DeckTune - a full blown music player for the Steam Deck powered by yt-dlp",
+  "version": "0.3.0",
+  "description": "DeckTune - a game-aware Steam Deck music player with complete, verified OST ordering",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
     "watch": "rollup -c -w",
-    "test": "echo \"No tests specified\" && exit 0"
+    "test": "python3 -m unittest discover -s tests -v && tsc --noEmit"
   },
   "keywords": [
     "decky",
@@ -18,7 +18,7 @@
     "player"
   ],
   "author": "DeckTune Contributors",
-  "license": "BSD-3-Clause",
+  "license": "MIT",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
     "@decky/ui": "^4.11.0",
