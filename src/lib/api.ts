@@ -7,6 +7,7 @@ import type {
   GameInfo,
   DepsInfo,
   CacheInfo,
+  SoundtrackResult,
 } from "./types";
 
 /**
@@ -20,6 +21,9 @@ export const getRecommendations = callable<[trackId: string, limit?: number], Tr
   "get_recommendations"
 );
 export const getOstForGame = callable<[game: string, limit?: number], Track[]>("get_ost_for_game");
+export const getOstDetails = callable<[game: string, forceRefresh?: boolean], SoundtrackResult>(
+  "get_ost_details"
+);
 export const getSongsForGame = callable<[game: string, limit?: number], Track[]>("get_songs_for_game");
 export const prepareTrack = callable<[track: Track], PlaybackInfo>("prepare_track");
 export const getDownloadState = callable<[], DownloadState>("get_download_state");
@@ -28,7 +32,10 @@ export const getPlaylists = callable<[], PlaylistsData>("get_playlists");
 export const savePlaylists = callable<[playlists: unknown, favorites: Track[]], boolean>(
   "save_playlists"
 );
-export const detectGame = callable<[steamName?: string], GameInfo>("detect_game");
+export const detectGame = callable<
+  [steamName?: string, appId?: number, processHint?: string],
+  GameInfo
+>("detect_game");
 export const checkDeps = callable<[], DepsInfo>("check_deps");
 export const installYtdlp = callable<[], string>("install_ytdlp");
 export const getCacheInfo = callable<[], CacheInfo>("get_cache_info");
@@ -45,6 +52,7 @@ export class DeckTuneAPI {
   searchVideos = searchVideos;
   getRecommendations = getRecommendations;
   getOstForGame = getOstForGame;
+  getOstDetails = getOstDetails;
   getSongsForGame = getSongsForGame;
   prepareTrack = prepareTrack;
   getDownloadState = getDownloadState;

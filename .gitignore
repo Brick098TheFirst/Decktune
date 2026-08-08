@@ -4,3 +4,7 @@ release/
 *.zip
 *.log
 .DS_Store
+
+__pycache__/
+*.py[cod]
+.venv/

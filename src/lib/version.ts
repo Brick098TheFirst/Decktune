@@ -1,3 +1,3 @@
 // DeckTune version + credit line shown in the Settings footer.
-export const APP_VERSION = "0.2-alpha";
+export const APP_VERSION = "0.3.0";
 export const AUTHOR_NAME = "brick089 the first";

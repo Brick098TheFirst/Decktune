@@ -1,0 +1,103 @@
+import asyncio
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import main
+
+
+class BackendTests(unittest.TestCase):
+    def setUp(self):
+        self.plugin = main.Plugin()
+
+    def test_track_conversion_handles_flat_youtube_entry(self):
+        track = self.plugin._track_from_info({
+            "id": "abcdefghijk",
+            "title": "Track",
+            "channel": "Composer - Topic",
+            "duration": 12,
+            "extractor_key": "Youtube",
+        })
+        self.assertEqual(track["webpage_url"], "https://www.youtube.com/watch?v=abcdefghijk")
+        self.assertEqual(track["cache_key"], "abcdefghijk")
+        self.assertEqual(track["source"], "youtube")
+
+    def test_track_conversion_uses_safe_key_for_non_youtube_url(self):
+        url = "https://composer.bandcamp.com/track/a-song"
+        track = self.plugin._track_from_info({
+            "id": "artist/unsafe*id",
+            "title": "A Song",
+            "webpage_url": url,
+            "extractor_key": "Bandcamp",
+        })
+        self.assertEqual(track["webpage_url"], url)
+        self.assertNotIn("/", track["cache_key"])
+        self.assertNotIn("*", track["cache_key"])
+        self.assertEqual(len(track["cache_key"]), 32)
+
+    def test_detect_game_trusts_app_registry_without_proc_scan(self):
+        with mock.patch.object(self.plugin, "_resolve_steam_name_from_appid", return_value="Celeste"), mock.patch.object(
+            self.plugin, "_sniff_processes"
+        ) as sniff:
+            result = asyncio.run(self.plugin.detect_game("Celeste", 504230, ""))
+        self.assertEqual(result["name"], "Celeste")
+        self.assertEqual(result["appid"], 504230)
+        self.assertEqual(result["source"], "steam")
+        sniff.assert_not_called()
+
+    def test_generic_emulator_is_not_reported_as_the_game_without_rom_evidence(self):
+        with mock.patch.object(self.plugin, "_resolve_steam_name_from_appid", return_value="Dolphin Emulator"), mock.patch.object(
+            self.plugin, "_sniff_processes", return_value=None
+        ):
+            result = asyncio.run(self.plugin.detect_game("Dolphin Emulator", 123, ""))
+        self.assertEqual(result["name"], "")
+        self.assertEqual(result["source"], "none")
+
+    def test_detect_game_replaces_generic_emulator_with_rom(self):
+        evidence = {
+            "name": "Super Mario Galaxy",
+            "process": "dolphin-emu",
+            "source": "emulator",
+            "pid": 42,
+            "confidence": 0.85,
+        }
+        with mock.patch.object(self.plugin, "_resolve_steam_name_from_appid", return_value="Dolphin Emulator"), mock.patch.object(
+            self.plugin, "_sniff_processes", return_value=evidence
+        ):
+            result = asyncio.run(self.plugin.detect_game("Dolphin Emulator", 123, "dolphin-emu"))
+        self.assertEqual(result["name"], "Super Mario Galaxy")
+        self.assertEqual(result["source"], "both")
+        self.assertEqual(result["detector_source"], "emulator")
+
+    def test_ytdlp_commands_enable_bundled_quickjs(self):
+        self.plugin._working_ytdlp_supports_js = True
+        completed = SimpleNamespace(returncode=0, stdout=b"{}", stderr=b"")
+        with mock.patch.object(self.plugin, "_find_ytdlp", return_value=["yt-dlp"]), mock.patch.object(
+            self.plugin, "_find_js_runtime", return_value="quickjs:/plugin/bin/qjs"
+        ), mock.patch("subprocess.run", return_value=completed) as run:
+            code, _output = self.plugin._run_ytdlp(["--dump-single-json", "URL"], 30)
+        self.assertEqual(code, 0)
+        command = run.call_args.args[0]
+        self.assertIn("--ignore-config", command)
+        self.assertEqual(command[command.index("--js-runtimes") + 1], "quickjs:/plugin/bin/qjs")
+
+    def test_prepare_track_never_uses_untrusted_id_as_output_path(self):
+        with tempfile.TemporaryDirectory() as music_dir, mock.patch.object(main, "MUSIC_DIR", music_dir), mock.patch.object(
+            self.plugin, "_run_ytdlp", return_value=(0, "")
+        ) as run:
+            result = asyncio.run(self.plugin.prepare_track({
+                "id": "../../bad*id",
+                "title": "Bad",
+                "webpage_url": "https://example.test/audio",
+            }))
+        self.assertIn("error", result)
+        output_template = run.call_args.args[0][run.call_args.args[0].index("-o") + 1]
+        self.assertTrue(os.path.abspath(output_template).startswith(os.path.abspath(music_dir) + os.sep))
+        self.assertNotIn("..", os.path.basename(output_template))
+        self.assertNotIn("*", os.path.basename(output_template))
+
+
+if __name__ == "__main__":
+    unittest.main()
