@@ -1,39 +1,91 @@
-name: Build testing release
 name: Build release
 
 # Whenever anything is pushed to `main`, build the plugin and publish a
-# GitHub release named "Decktune-v0.X-YYYY-MM-DD" (no release label),
-# GitHub release named "Decktune-v0.X-YYYY-MM-DD-HHMMSS" (no release label),
-# where 0.X is read from the first line of README.md.
+# GitHub release. Each release gets a unique name:
+#   Decktune-v0.X-YYYY-MM-DD-<shortsha>
+# where 0.X is read from the first line of README.md. The commit SHA
+# guarantees that multiple builds in one day never overwrite each other, so
+# every build is kept as its own release.
 
 on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
   contents: write
 
 concurrency:
-  group: testing-release
   group: release
   cancel-in-progress: false
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Compute version and release name
         id: meta
         run: |
-          # Version = first line of README.md (e.g. "0.2")
           # Version = first line of README.md (e.g. "0.3")
           VERSION="$(head -n 1 README.md | sed 's/^[#[:space:]]*//' | tr -d '[:space:]')"
-          NAME="Decktune-v${VERSION}-$(date -u +%Y-%m-%d)"
-          NAME="Decktune-v${VERSION}-$(date -u +%Y-%m-%d-%H%M%S)"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          STAMP="$(date -u +%Y-%m-%d)"
+          # Unique release tag/title per build (date + commit SHA)
+          NAME="Decktune-v${VERSION}-${STAMP}-${SHORT_SHA}"
+          # package.sh prefixes the artifact with "decktune-", so label must
+          # not repeat "Decktune". This yields release/decktune-v0.X-....zip
+          LABEL="v${VERSION}-${STAMP}-${SHORT_SHA}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "label=${LABEL}" >> "$GITHUB_OUTPUT"
           echo "Building ${NAME}"
-          # auto-generated source links always reference the built code)
-          git tag -f "$NAME" "${{ github.sha }}"
-          git push -f origin "refs/tags/${NAME}"
-          # Replace the release if an identical build already exists today
-          gh release delete "$NAME" --yes 2>/dev/null || true
-          gh release create "$NAME" "release/${NAME}.zip" \
+
+      - name: Build frontend
+        run: pnpm run build
+
+      - name: Package plugin
+        run: |
+          chmod +x package.sh
+          SKIP_BUILD=1 RELEASE_LABEL="${{ steps.meta.outputs.label }}" ./package.sh
+
+      - name: Create and push release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NAME="${{ steps.meta.outputs.name }}"
+          # Unique tag per build: no force, so an existing release can never
+          # be overwritten by a newer build.
+          git tag "$NAME" "${{ github.sha }}"
+          git push origin "refs/tags/${NAME}"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NAME="${{ steps.meta.outputs.name }}"
+          ARTIFACT="release/decktune-${{ steps.meta.outputs.label }}.zip"
+          gh release create "$NAME" "$ARTIFACT" \
             --title "$NAME" \
             --target "${{ github.sha }}" \
-            --notes "automatic build for testing" \
-            --notes "automatic release" \
+            --notes "Automatic release build for commit ${{ github.sha }}." \
             --latest=true
