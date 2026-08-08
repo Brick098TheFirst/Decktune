@@ -6,6 +6,7 @@ import { library, useLibrary } from "../lib/store";
 import { art, formatDuration } from "./common";
 import { ArtistModal } from "./ArtistModal";
 import type { Track } from "../lib/types";
+import { Scrobbler } from "../lib/scrobbler";
 
 /** Popover listing playlists so the user can add the current track to one. */
 export const AddToPlaylistMenu: FC<{ track: Track; onClose: () => void }> = ({
@@ -51,6 +52,8 @@ export const PlayerHost: FC<{ api: DeckTuneAPI }> = ({ api }) => {
   apiRef.current = api;
 
   useEffect(() => {
+    const scrobbler = new Scrobbler(apiRef.current);
+    scrobbler.start();
     player.prepareHandler = async (track: Track) => {
       try {
         const info = await apiRef.current.prepareTrack(track);
@@ -61,6 +64,7 @@ export const PlayerHost: FC<{ api: DeckTuneAPI }> = ({ api }) => {
     };
     return () => {
       player.prepareHandler = null;
+      scrobbler.stop();
     };
   }, []);
 

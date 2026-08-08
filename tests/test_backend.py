@@ -83,6 +83,29 @@ class BackendTests(unittest.TestCase):
         self.assertIn("--ignore-config", command)
         self.assertEqual(command[command.index("--js-runtimes") + 1], "quickjs:/plugin/bin/qjs")
 
+    def test_lastfm_request_is_signed_and_does_not_send_secret(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self): return b'{"nowplaying": {}}'
+        settings = {"lastfm": {"api_key": "public", "api_secret": "private"}}
+        with mock.patch.object(self.plugin, "_read_settings", return_value=settings), mock.patch(
+            "urllib.request.urlopen", return_value=Response()
+        ) as urlopen:
+            self.plugin._lastfm_call("track.updateNowPlaying", {"artist": "Artist", "track": "Song"})
+        posted = urlopen.call_args.args[0].data.decode("utf-8")
+        self.assertIn("api_sig=", posted)
+        self.assertNotIn("private", posted)
+        self.assertIn("artist=Artist", posted)
+
+    def test_lastfm_short_tracks_are_not_scrobbled(self):
+        with mock.patch.object(self.plugin, "_lastfm_settings", return_value={"session_key": "session"}), mock.patch.object(
+            self.plugin, "_lastfm_call"
+        ) as call:
+            result = asyncio.run(self.plugin.lastfm_scrobble({"title": "Jingle", "uploader": "Artist", "duration": 30}, 1))
+        self.assertEqual(result["skipped"], "track is too short for Last.fm")
+        call.assert_not_called()
+
     def test_prepare_track_never_uses_untrusted_id_as_output_path(self):
         with tempfile.TemporaryDirectory() as music_dir, mock.patch.object(main, "MUSIC_DIR", music_dir), mock.patch.object(
             self.plugin, "_run_ytdlp", return_value=(0, "")
