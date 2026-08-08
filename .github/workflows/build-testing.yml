@@ -1,66 +1,31 @@
 name: Build testing release
+name: Build release
 
 # Whenever anything is pushed to `main`, build the plugin and publish a
 # GitHub release named "Decktune-v0.X-YYYY-MM-DD" (no release label),
+# GitHub release named "Decktune-v0.X-YYYY-MM-DD-HHMMSS" (no release label),
 # where 0.X is read from the first line of README.md.
 
 on:
-  push:
-    branches:
-      - main
-
-permissions:
   contents: write
 
 concurrency:
   group: testing-release
+  group: release
   cancel-in-progress: false
 
 jobs:
-  build-and-release:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: pnpm
-
       - name: Compute version and release name
         id: meta
         run: |
           # Version = first line of README.md (e.g. "0.2")
+          # Version = first line of README.md (e.g. "0.3")
           VERSION="$(head -n 1 README.md | sed 's/^[#[:space:]]*//' | tr -d '[:space:]')"
           NAME="Decktune-v${VERSION}-$(date -u +%Y-%m-%d)"
+          NAME="Decktune-v${VERSION}-$(date -u +%Y-%m-%d-%H%M%S)"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "name=${NAME}" >> "$GITHUB_OUTPUT"
           echo "Building ${NAME}"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build and package (no release label)
-        env:
-          RELEASE_LABEL: ""
-        run: bash ./package.sh
-
-      - name: Name the artifact
-        run: mv release/decktune*.zip "release/${{ steps.meta.outputs.name }}.zip"
-
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          NAME="${{ steps.meta.outputs.name }}"
-          # Point the tag at this exact commit (so release ordering and the
           # auto-generated source links always reference the built code)
           git tag -f "$NAME" "${{ github.sha }}"
           git push -f origin "refs/tags/${NAME}"
@@ -70,4 +35,5 @@ jobs:
             --title "$NAME" \
             --target "${{ github.sha }}" \
             --notes "automatic build for testing" \
+            --notes "automatic release" \
             --latest=true
