@@ -45,6 +45,15 @@ export const fetchLogs = callable<[n?: number], { lines?: string[]; path?: strin
   "fetch_logs"
 );
 
+export interface LastFmStatus { configured: boolean; connected: boolean; username: string; error?: string; }
+export const lastfmStatus = callable<[], LastFmStatus>("lastfm_status");
+export const lastfmConfigure = callable<[apiKey: string, apiSecret: string], { ok?: boolean; error?: string }>("lastfm_configure");
+export const lastfmBeginAuth = callable<[], { url?: string; error?: string }>("lastfm_begin_auth");
+export const lastfmFinishAuth = callable<[], { ok?: boolean; username?: string; error?: string }>("lastfm_finish_auth");
+export const lastfmDisconnect = callable<[], boolean | { error: string }>("lastfm_disconnect");
+export const lastfmNowPlaying = callable<[track: Track], { ok?: boolean; skipped?: string; error?: string }>("lastfm_now_playing");
+export const lastfmScrobble = callable<[track: Track, startedAt: number], { ok?: boolean; skipped?: string; error?: string }>("lastfm_scrobble");
+
 /** Small facade so the rest of the app can keep a single `api` object. */
 export class DeckTuneAPI {
   search = search;
@@ -66,4 +75,11 @@ export class DeckTuneAPI {
   clearCache = clearCache;
   getLogFile = getLogFile;
   fetchLogs = fetchLogs;
+  lastfmStatus = lastfmStatus;
+  lastfmConfigure = lastfmConfigure;
+  lastfmBeginAuth = lastfmBeginAuth;
+  lastfmFinishAuth = lastfmFinishAuth;
+  lastfmDisconnect = lastfmDisconnect;
+  lastfmNowPlaying = lastfmNowPlaying;
+  lastfmScrobble = lastfmScrobble;
 }

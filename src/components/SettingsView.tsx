@@ -5,6 +5,7 @@ import { player } from "../lib/player";
 import { formatBytes, FocusButton } from "./common";
 import { APP_VERSION, AUTHOR_NAME } from "../lib/version";
 import type { DepsInfo, CacheInfo } from "../lib/types";
+import type { LastFmStatus } from "../lib/api";
 
 export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
   const [deps, setDeps] = useState<DepsInfo | null>(null);
@@ -14,6 +15,10 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
   const [volume, setVolume] = useState(player.getState().volume);
   const [brickClicks, setBrickClicks] = useState(0);
   const [exploding, setExploding] = useState(false);
+  const [lastfm, setLastfm] = useState<LastFmStatus | null>(null);
+  const [lastfmKey, setLastfmKey] = useState("");
+  const [lastfmSecret, setLastfmSecret] = useState("");
+  const [lastfmMsg, setLastfmMsg] = useState("");
 
   const onBrickClick = () => {
     const next = brickClicks + 1;
@@ -28,6 +33,7 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
   const refresh = () => {
     api.checkDeps().then(setDeps).catch(() => {});
     api.getCacheInfo().then(setCache).catch(() => {});
+    api.lastfmStatus().then(setLastfm).catch(() => {});
   };
 
   useEffect(() => {
@@ -95,6 +101,31 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
           }}
         />
         <div className="dt-muted">{Math.round(volume * 100)}%</div>
+      </div>
+
+      <div className="dt-section">
+        <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 10px 2px" }}>📻 Last.fm scrobbling</h2>
+        {lastfm?.connected ? (
+          <>
+            <div className="dt-pill" style={{ alignSelf: "flex-start", marginBottom: 8 }}>🟢 Connected as {lastfm.username || "Last.fm user"}</div>
+            <div className="dt-muted" style={{ marginBottom: 8 }}>DeckTune sends Now Playing when audio starts and scrobbles a track after half its duration (up to four minutes).</div>
+            <FocusButton className="secondary" onClick={async () => { await api.lastfmDisconnect(); setLastfmMsg("Disconnected from Last.fm."); refresh(); }}>Disconnect Last.fm</FocusButton>
+          </>
+        ) : (
+          <>
+            <div className="dt-muted" style={{ marginBottom: 8 }}>Send your DeckTune listening history to Last.fm. Create a free API application at last.fm/api/account/create, then enter its key and shared secret. They stay only on this Steam Deck.</div>
+            {!lastfm?.configured && <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 8 }}>
+              <input aria-label="Last.fm API key" placeholder="Last.fm API key" value={lastfmKey} onChange={(e) => setLastfmKey(e.target.value)} />
+              <input aria-label="Last.fm shared secret" placeholder="Last.fm shared secret" type="password" value={lastfmSecret} onChange={(e) => setLastfmSecret(e.target.value)} />
+              <FocusButton className="secondary" onClick={async () => { const r = await api.lastfmConfigure(lastfmKey, lastfmSecret); setLastfmMsg(r.error || "API credentials saved. Choose Connect Last.fm next."); refresh(); }}>Save API credentials</FocusButton>
+            </div>}
+            {lastfm?.configured && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <FocusButton className="secondary" onClick={async () => { const r = await api.lastfmBeginAuth(); if (r.error || !r.url) { setLastfmMsg(r.error || "Could not start authorisation."); return; } setLastfmMsg(`Open this URL in a browser, sign in and approve DeckTune:\n${r.url}\nThen choose Finish connection.`); }}>Connect Last.fm</FocusButton>
+              <FocusButton className="secondary" onClick={async () => { const r = await api.lastfmFinishAuth(); setLastfmMsg(r.error || (r.ok ? `Connected as ${r.username || "your Last.fm account"}.` : "Could not finish connection.")); refresh(); }}>Finish connection</FocusButton>
+            </div>}
+          </>
+        )}
+        {lastfmMsg && <div className="dt-muted" style={{ marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{lastfmMsg}</div>}
       </div>
 
       <div className="dt-section">

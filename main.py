@@ -24,6 +24,9 @@ import threading
 import mimetypes
 import asyncio
 import traceback
+import hashlib
+import urllib.request
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote
 from typing import Optional, Dict, Any, List
@@ -294,6 +297,11 @@ class Plugin:
             os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
             with open(SETTINGS_FILE, "w") as f:
                 json.dump(data, f, indent=2)
+            # Session keys and API secrets must not be readable by other local users.
+            try:
+                os.chmod(SETTINGS_FILE, 0o600)
+            except OSError:
+                pass
         except Exception as e:
             decky.logger.error(f"settings write failed: {e}")
 
@@ -671,6 +679,123 @@ class Plugin:
     @_safe("get_stream_base")
     async def get_stream_base(self):
         return f"http://127.0.0.1:{self.port}"
+
+    # ------------------------------------------------------------------ #
+    #  Last.fm scrobbling                                                #
+    # ------------------------------------------------------------------ #
+    # Last.fm requires every write/auth request to be signed with the
+    # developer application's shared secret.  The secret and the resulting
+    # session key remain in this backend-only settings file; they are never
+    # returned to the browser/UI.
+    _LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
+
+    def _lastfm_settings(self):
+        return self._read_settings().get("lastfm", {})
+
+    def _lastfm_call(self, method, params):
+        cfg = self._lastfm_settings()
+        key, secret = str(cfg.get("api_key", "")).strip(), str(cfg.get("api_secret", "")).strip()
+        if not key or not secret:
+            raise ValueError("Add a Last.fm API key and shared secret first.")
+        payload = {"method": method, "api_key": key, "format": "json"}
+        payload.update({k: str(v) for k, v in params.items() if v is not None and str(v) != ""})
+        signature = "".join(k + payload[k] for k in sorted(payload) if k not in ("format",)) + secret
+        payload["api_sig"] = hashlib.md5(signature.encode("utf-8")).hexdigest()
+        body = urllib.parse.urlencode(payload).encode("utf-8")
+        request = urllib.request.Request(self._LASTFM_URL, data=body, headers={"User-Agent": "DeckTune/0.3", "Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except Exception as e:
+            raise RuntimeError(f"Last.fm request failed: {e}")
+        if "error" in result:
+            raise RuntimeError(result.get("message", "Last.fm rejected the request"))
+        return result
+
+    def _lastfm_track_params(self, track):
+        # Search results do not always have album metadata.  Artist/title are
+        # the required Last.fm fields, so send only trustworthy optional data.
+        return {
+            "artist": str(track.get("uploader") or "Unknown artist")[:1000],
+            "track": str(track.get("canonical_title") or track.get("title") or "Unknown track")[:1000],
+            "album": str(track.get("album") or "")[:1000],
+            "duration": max(0, int(float(track.get("duration") or 0))),
+        }
+
+    @_safe("lastfm_status")
+    async def lastfm_status(self):
+        cfg = self._lastfm_settings()
+        return {"configured": bool(cfg.get("api_key") and cfg.get("api_secret")), "connected": bool(cfg.get("session_key")), "username": cfg.get("username", "")}
+
+    @_safe("lastfm_configure")
+    async def lastfm_configure(self, api_key: str, api_secret: str):
+        api_key, api_secret = (api_key or "").strip(), (api_secret or "").strip()
+        if not api_key or not api_secret:
+            return {"error": "Both the API key and shared secret are required."}
+        data = self._read_settings()
+        data["lastfm"] = {"api_key": api_key, "api_secret": api_secret}
+        self._write_settings(data)
+        return {"ok": True}
+
+    @_safe("lastfm_begin_auth")
+    async def lastfm_begin_auth(self):
+        result = self._lastfm_call("auth.getToken", {})
+        token = result.get("token")
+        if not token:
+            raise RuntimeError("Last.fm did not return an authorisation token")
+        data = self._read_settings()
+        data.setdefault("lastfm", {})["pending_token"] = token
+        self._write_settings(data)
+        return {"url": "https://www.last.fm/api/auth/?" + urllib.parse.urlencode({"api_key": data["lastfm"]["api_key"], "token": token})}
+
+    @_safe("lastfm_finish_auth")
+    async def lastfm_finish_auth(self):
+        cfg = self._lastfm_settings()
+        token = cfg.get("pending_token")
+        if not token:
+            return {"error": "Choose Connect first, approve DeckTune in Last.fm, then try again."}
+        result = self._lastfm_call("auth.getSession", {"token": token})
+        session = result.get("session") or {}
+        if not session.get("key"):
+            raise RuntimeError("Last.fm did not return a session key; approve the request in your browser first.")
+        data = self._read_settings()
+        lf = data.setdefault("lastfm", {})
+        lf["session_key"] = session["key"]
+        lf["username"] = session.get("name", "")
+        lf.pop("pending_token", None)
+        self._write_settings(data)
+        return {"ok": True, "username": lf["username"]}
+
+    @_safe("lastfm_disconnect")
+    async def lastfm_disconnect(self):
+        data = self._read_settings()
+        lf = data.setdefault("lastfm", {})
+        for field in ("session_key", "username", "pending_token"):
+            lf.pop(field, None)
+        self._write_settings(data)
+        return True
+
+    @_safe("lastfm_now_playing")
+    async def lastfm_now_playing(self, track: dict):
+        cfg = self._lastfm_settings()
+        if not cfg.get("session_key"):
+            return {"skipped": "not connected"}
+        params = self._lastfm_track_params(track or {})
+        params["sk"] = cfg["session_key"]
+        self._lastfm_call("track.updateNowPlaying", params)
+        return {"ok": True}
+
+    @_safe("lastfm_scrobble")
+    async def lastfm_scrobble(self, track: dict, started_at: int):
+        cfg = self._lastfm_settings()
+        if not cfg.get("session_key"):
+            return {"skipped": "not connected"}
+        params = self._lastfm_track_params(track or {})
+        if params["duration"] and params["duration"] <= 30:
+            return {"skipped": "track is too short for Last.fm"}
+        params.update({"sk": cfg["session_key"], "timestamp": max(1, int(started_at))})
+        self._lastfm_call("track.scrobble", params)
+        return {"ok": True}
 
     # ------------------------------------------------------------------ #
     #  playlists / favorites (persisted to JSON settings)                #
