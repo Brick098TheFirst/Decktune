@@ -121,6 +121,34 @@ class BackendTests(unittest.TestCase):
         self.assertNotIn("..", os.path.basename(output_template))
         self.assertNotIn("*", os.path.basename(output_template))
 
+    def test_resolve_music_dir_prefers_shm_when_available(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK):
+                resolved = main._resolve_music_dir("shm")
+                self.assertEqual(resolved, "/dev/shm/decktune-music")
+            resolved_tmp = main._resolve_music_dir("tmp")
+            self.assertEqual(resolved_tmp, os.path.join(tempfile.gettempdir(), "decktune-music"))
+
+    def test_set_cache_storage_switches_directory(self):
+        settings = {}
+        with tempfile.TemporaryDirectory() as root_dir:
+            old_dir = os.path.join(root_dir, "old")
+            new_dir = os.path.join(root_dir, "new")
+            os.makedirs(old_dir, exist_ok=True)
+            test_file = os.path.join(old_dir, "track.opus")
+            with open(test_file, "w") as f:
+                f.write("audio")
+            with mock.patch.object(self.plugin, "_read_settings", return_value=settings), mock.patch.object(
+                self.plugin, "_write_settings", side_effect=lambda d: settings.update(d)
+            ), mock.patch.object(
+                main, "_resolve_music_dir", side_effect=lambda pref: new_dir if pref == "tmp" else old_dir
+            ), mock.patch.object(main, "MUSIC_DIR", old_dir):
+                res = asyncio.run(self.plugin.set_cache_storage("tmp"))
+                self.assertEqual(settings["cache_storage"], "tmp")
+                self.assertTrue(os.path.exists(os.path.join(new_dir, "track.opus")))
+                self.assertFalse(os.path.exists(test_file))
+                self.assertEqual(res["dir"], new_dir)
+
 
 if __name__ == "__main__":
     unittest.main()

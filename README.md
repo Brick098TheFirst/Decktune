@@ -12,6 +12,7 @@ DeckTune is a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) 
 
 - Search songs, artists, and albums
 - Stream audio through a local, range-enabled cache server
+- Zero SSD wear by default: temporary audio cache uses `/dev/shm` (shared memory RAMDisk standard on Linux) so audio is kept in RAM, automatically wiped on reboot, and causes no SSD write operations (switchable to `/tmp` disk storage in Settings)
 - Dedicated Now Playing screen, queue, shuffle, repeat, and volume controls
 - No video rendering; only the selected media's audio is played
 
@@ -58,6 +59,7 @@ Broad substring process filtering was removed because short helper names such as
 
 ## Reliability
 
+- Temporary audio files default to `/dev/shm` (shared memory RAMDisk) instead of `/tmp`, acting as a RAM disk so streaming audio avoids SSD wear and files are wiped per reboot or when cleared.
 - Two yt-dlp distributions are bundled. DeckTune probes the self-contained executable first and falls back to the official portable Python zipapp when the executable is incompatible with a system's glibc.
 - A small bundled QuickJS runtime is passed explicitly to yt-dlp's EJS solver; current YouTube increasingly requires a real JavaScript engine for complete format extraction.
 - Extractor output is parsed as complete JSON documents even when diagnostics follow it.

@@ -60,7 +60,15 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
             <div className="dt-pill" style={{ alignSelf: "flex-start" }}>
               {deps.root ? "🟢" : "⚪"} root access: {deps.root ? "available" : "not available"}
             </div>
-            <div className="dt-muted">Cache folder: {deps.music_dir}</div>
+            <div className="dt-muted">
+              Cache folder: {deps.music_dir}
+              {deps.is_shm !== undefined && (
+                <span style={{ opacity: 0.85 }}>
+                  {" "}
+                  ({deps.is_shm ? "⚡ RAMDisk (/dev/shm) — zero SSD wear" : "📁 Disk (/tmp)"})
+                </span>
+              )}
+            </div>
 
             <FocusButton
               className="secondary"
@@ -163,22 +171,45 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
       <div className="dt-section">
         <h2 style={{ fontSize: 16, fontWeight: 700, margin: "0 0 10px 2px" }}>🗑️ Temp audio cache</h2>
         {cache && (
-          <div style={{ marginBottom: 10 }} className="dt-muted">
-            {cache.count} cached files · {formatBytes(cache.bytes)}
+          <div style={{ marginBottom: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="dt-muted">
+              {cache.count} cached files · {formatBytes(cache.bytes)}
+              {cache.storage_label ? ` · ${cache.storage_label}` : ""}
+            </div>
+            <div className="dt-muted" style={{ fontSize: 11, lineHeight: "1.4" }}>
+              {cache.is_shm ? (
+                "⚡ Using /dev/shm (Linux shared memory RAMDisk): Audio files are kept in RAM, adding zero write operations to your SSD storage and wiping automatically per reboot."
+              ) : (
+                "📁 Using /tmp disk storage: Audio files are stored temporarily on disk. Switch to /dev/shm (RAMDisk) to avoid SSD write operations."
+              )}
+            </div>
           </div>
         )}
-        <FocusButton
-          className="secondary"
-          onClick={async () => {
-            await api.clearCache();
-            refresh();
-          }}
-        >
-          Clear downloaded audio
-        </FocusButton>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <FocusButton
+            className="secondary"
+            onClick={async () => {
+              await api.clearCache();
+              refresh();
+            }}
+          >
+            Clear downloaded audio
+          </FocusButton>
+          {cache && cache.shm_available !== false && (
+            <FocusButton
+              className="secondary"
+              onClick={async () => {
+                const nextPref = cache.is_shm ? "tmp" : "shm";
+                await api.setCacheStorage(nextPref);
+                refresh();
+              }}
+            >
+              {cache.is_shm ? "Switch to Disk (/tmp)" : "Switch to RAMDisk (/dev/shm)"}
+            </FocusButton>
+          )}
+        </div>
         <div className="dt-muted" style={{ marginTop: 8 }}>
-          Audio is streamed from a temporary folder to save Deck storage. Your playlists & favorites
-          are kept separately and won't be lost.
+          Your playlists & favorites are kept separately in plugin settings and won't be lost when clearing the audio cache or rebooting.
         </div>
       </div>
 
@@ -206,8 +237,8 @@ export const SettingsView: FC<{ api: DeckTuneAPI }> = ({ api }) => {
           DeckTune v{APP_VERSION}
         </div>
         <div className="dt-muted" style={{ marginTop: 6, fontSize: 10 }}>
-          Powered by yt-dlp. All music is streamed/downloaded on demand from YouTube and kept in a
-          temporary cache.
+          Powered by yt-dlp. All music is streamed/downloaded on demand from YouTube into shared
+          memory (/dev/shm RAMDisk) to avoid SSD write operations.
         </div>
       </div>
     </div>

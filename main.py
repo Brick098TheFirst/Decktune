@@ -64,7 +64,8 @@ except ImportError:  # pragma: no cover - only when not running under decky
             self.logger = _Logger()
             self.DECKY_USER_HOME = os.path.expanduser("~")
             self.DECKY_PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
-            self.DECKY_PLUGIN_RUNTIME_DIR = os.path.join(tempfile.gettempdir(), "decktune-runtime")
+            shm_runtime = "/dev/shm" if (os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK)) else tempfile.gettempdir()
+            self.DECKY_PLUGIN_RUNTIME_DIR = os.path.join(shm_runtime, "decktune-runtime")
             self.DECKY_PLUGIN_SETTINGS_DIR = os.path.join(self.DECKY_USER_HOME, ".config", "decktune")
             os.makedirs(self.DECKY_PLUGIN_RUNTIME_DIR, exist_ok=True)
             os.makedirs(self.DECKY_PLUGIN_SETTINGS_DIR, exist_ok=True)
@@ -91,10 +92,27 @@ BIN_YTDLP = os.path.join(BIN_DIR, "yt-dlp")
 BIN_YTDLP_PY = os.path.join(BIN_DIR, "yt-dlp-py")
 BIN_QJS = os.path.join(BIN_DIR, "qjs")
 
-# The audio cache lives in a *temporary* (OS scratch) folder by design so that
-# a reboot / `decky clean` can reclaim space.  Playlists store track *metadata*
-# so nothing is lost when the audio cache is cleared.
-MUSIC_DIR = os.environ.get("DECKTUNE_MUSIC_DIR") or os.path.join(tempfile.gettempdir(), "decktune-music")
+# The audio cache lives in a *temporary* scratch folder by design so that
+# a reboot / `decky clean` can reclaim space.  By default we prefer `/dev/shm`
+# (shared memory RAMDisk, standard on Linux distros including SteamOS) when
+# available and writable, so temporary audio downloads do not add write
+# operations to SSD storage and are automatically wiped per reboot. If `/dev/shm`
+# is unavailable or the user prefers disk storage, it falls back to standard
+# OS `/tmp` (tempfile.gettempdir()).  Playlists store track *metadata* so nothing
+# is lost when the audio cache is cleared.
+def _resolve_music_dir(preference: str = "") -> str:
+    if os.environ.get("DECKTUNE_MUSIC_DIR"):
+        return os.environ["DECKTUNE_MUSIC_DIR"]
+    pref = (preference or "").lower().strip()
+    shm = "/dev/shm"
+    if pref == "tmp":
+        return os.path.join(tempfile.gettempdir(), "decktune-music")
+    if os.path.isdir(shm) and os.access(shm, os.W_OK):
+        return os.path.join(shm, "decktune-music")
+    return os.path.join(tempfile.gettempdir(), "decktune-music")
+
+
+MUSIC_DIR = _resolve_music_dir()
 os.makedirs(MUSIC_DIR, exist_ok=True)
 
 SETTINGS_FILE = os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "decktune.json")
@@ -265,10 +283,12 @@ class Plugin:
             self._start_server()
         except Exception as e:
             _log_traceback("_main:start_server")
-        # load persisted playlists
+        # load persisted settings
         try:
-            self.playlists = self._read_settings().get("playlists", {})
-            self.favorites = self._read_settings().get("favorites", [])
+            settings = self._read_settings()
+            self.playlists = settings.get("playlists", {})
+            self.favorites = settings.get("favorites", [])
+            self._update_music_dir(settings.get("cache_storage", "shm"))
         except Exception as e:
             _log_traceback("_main:load_settings")
         _file_log(f"DeckTune ready. Music dir: {MUSIC_DIR}, port={self.port}")
@@ -1314,6 +1334,8 @@ class Plugin:
             root = os.geteuid() == 0
         except Exception:
             pass
+        shm_avail = os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK)
+        is_shm = MUSIC_DIR.startswith("/dev/shm")
         return {
             "ytdlp": ok,
             "ytdlp_version": ver,
@@ -1323,6 +1345,8 @@ class Plugin:
             "ffmpeg": self._cmd_exists("ffmpeg"),
             "root": root,
             "music_dir": MUSIC_DIR,
+            "is_shm": is_shm,
+            "shm_available": shm_avail,
             "stream_port": getattr(self, "port", 0),
         }
 
@@ -1346,17 +1370,71 @@ class Plugin:
             return f"ok v{ver} ({source})"
         return "both bundled yt-dlp distributions failed - please reinstall the plugin"
 
+    def _update_music_dir(self, preference: str):
+        global MUSIC_DIR
+        target_dir = _resolve_music_dir(preference)
+        if target_dir != MUSIC_DIR:
+            old_dir = MUSIC_DIR
+            try:
+                os.makedirs(target_dir, exist_ok=True)
+                if os.path.isdir(old_dir):
+                    for f in glob.glob(os.path.join(old_dir, "*")):
+                        if os.path.isfile(f):
+                            try:
+                                shutil.move(f, os.path.join(target_dir, os.path.basename(f)))
+                            except Exception:
+                                pass
+                MUSIC_DIR = target_dir
+            except Exception as e:
+                decky.logger.error(f"could not switch music dir to {target_dir}: {e}")
+        else:
+            os.makedirs(MUSIC_DIR, exist_ok=True)
+        return MUSIC_DIR
+
     # ------------------------------------------------------------------ #
     #  cache management                                                  #
     # ------------------------------------------------------------------ #
     @_safe("get_cache_info")
     async def get_cache_info(self):
+        shm_avail = os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK)
+        is_shm = MUSIC_DIR.startswith("/dev/shm")
+        preference = self._read_settings().get("cache_storage", "shm")
         try:
             files = glob.glob(os.path.join(MUSIC_DIR, "*"))
             total = sum(os.path.getsize(f) for f in files if os.path.isfile(f))
-            return {"count": len(files), "bytes": total, "dir": MUSIC_DIR}
+            return {
+                "count": len(files),
+                "bytes": total,
+                "dir": MUSIC_DIR,
+                "is_shm": is_shm,
+                "shm_available": shm_avail,
+                "storage_type": "shm" if is_shm else "tmp",
+                "storage_label": "RAMDisk (/dev/shm)" if is_shm else "Disk (/tmp)",
+                "preference": preference,
+            }
         except Exception as e:
-            return {"count": 0, "bytes": 0, "dir": MUSIC_DIR, "error": str(e)}
+            return {
+                "count": 0,
+                "bytes": 0,
+                "dir": MUSIC_DIR,
+                "is_shm": is_shm,
+                "shm_available": shm_avail,
+                "storage_type": "shm" if is_shm else "tmp",
+                "storage_label": "RAMDisk (/dev/shm)" if is_shm else "Disk (/tmp)",
+                "preference": preference,
+                "error": str(e),
+            }
+
+    @_safe("set_cache_storage")
+    async def set_cache_storage(self, preference: str = "shm"):
+        """Switch temporary audio cache storage between '/dev/shm' (RAMDisk)
+        and '/tmp' (disk storage). Persists the user's preference."""
+        preference_clean = "tmp" if str(preference).lower() == "tmp" else "shm"
+        data = self._read_settings()
+        data["cache_storage"] = preference_clean
+        self._write_settings(data)
+        self._update_music_dir(preference_clean)
+        return await self.get_cache_info()
 
     @_safe("clear_cache")
     async def clear_cache(self):
