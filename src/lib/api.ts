@@ -39,6 +39,7 @@ export const detectGame = callable<
 export const checkDeps = callable<[], DepsInfo>("check_deps");
 export const installYtdlp = callable<[], string>("install_ytdlp");
 export const getCacheInfo = callable<[], CacheInfo>("get_cache_info");
+export const setCacheStorage = callable<[preference: "shm" | "tmp"], CacheInfo>("set_cache_storage");
 export const clearCache = callable<[], boolean | { error: string }>("clear_cache");
 export const getLogFile = callable<[], { path: string; dir: string }>("get_log_file");
 export const fetchLogs = callable<[n?: number], { lines?: string[]; path?: string; error?: string }>(
@@ -72,6 +73,7 @@ export class DeckTuneAPI {
   checkDeps = checkDeps;
   installYtdlp = installYtdlp;
   getCacheInfo = getCacheInfo;
+  setCacheStorage = setCacheStorage;
   clearCache = clearCache;
   getLogFile = getLogFile;
   fetchLogs = fetchLogs;

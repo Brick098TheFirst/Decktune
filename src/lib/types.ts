@@ -96,6 +96,8 @@ export interface DepsInfo {
   ffmpeg: boolean;
   root: boolean;
   music_dir: string;
+  is_shm?: boolean;
+  shm_available?: boolean;
   stream_port: number;
 }
 
@@ -103,6 +105,11 @@ export interface CacheInfo {
   count: number;
   bytes: number;
   dir: string;
+  is_shm?: boolean;
+  shm_available?: boolean;
+  storage_type?: "shm" | "tmp";
+  storage_label?: string;
+  preference?: "shm" | "tmp" | string;
   error?: string;
 }
 
